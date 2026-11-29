@@ -42,6 +42,21 @@ MONTHS_FA = {
     12: "اسفند",
 }
 
+HIJRI_MONTHS_FA = {
+    1: "محرم",
+    2: "صفر",
+    3: "ربیع‌الاول",
+    4: "ربیع‌الثانی",
+    5: "جمادی‌الاول",
+    6: "جمادی‌الثانی",
+    7: "رجب",
+    8: "شعبان",
+    9: "رمضان",
+    10: "شوال",
+    11: "ذی‌القعده",
+    12: "ذی‌الحجه",
+}
+
 BLOCKED_KEYWORDS = ["تسنیم", "tasnim"]
 
 
@@ -410,7 +425,9 @@ def fetch_morning_data():
                 if k in raw_t:
                     timings[k] = raw_t[k].split(" ")[0]
             h = data["date"]["hijri"]
-            hijri_str = f"{to_fa_nums(h['day'])} {h['month']['ar']} {to_fa_nums(h['year'])}"
+            h_month_num = int(h["month"]["number"])
+            h_month_fa = HIJRI_MONTHS_FA.get(h_month_num, h["month"]["ar"])
+            hijri_str = f"{to_fa_nums(h['day'])} {h_month_fa} {to_fa_nums(h['year'])}"
     except Exception as exc:
         print("Aladhan fetch error:", exc)
     return gregorian_str, hijri_str, timings
