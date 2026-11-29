@@ -1,5 +1,6 @@
 import argparse
 import datetime
+import json
 import os
 import re
 import xml.etree.ElementTree as ET
@@ -527,9 +528,76 @@ def build_morning_card(date_str, hijri_str, gregorian_str, timings, out_path):
     canvas.save(out_path, "JPEG", quality=96)
 
 
+def parse_price_int(price_str: str) -> int:
+    digits = re.sub(r"[^\d]", "", to_en_nums(price_str))
+    return int(digits) if digits else 0
+
+
+def run_price_alert(token: str, chat_id: str, date_str: str, time_str: str, dry_run: bool, threshold_pct: float = 1.0):
+    """Compare live rates against market_state.json and alert only on >= threshold_pct swing."""
+    state_path = os.path.join(BASE_DIR, "market_state.json")
+    items = fetch_market_items()
+    if not items:
+        print("No live market items fetched; skipping alert check.")
+        return
+
+    tracked_keys = ["طلای ۱۸ عیار", "سکه طرح جدید (امامی)", "دلار آزاد تهران", "تتر دیجیتال"]
+    current_prices = {it["title"]: parse_price_int(it["price"]) for it in items if it["title"] in tracked_keys}
+
+    prev_prices = {}
+    if os.path.exists(state_path):
+        try:
+            with open(state_path, "r", encoding="utf-8") as f:
+                prev_prices = json.load(f).get("prices", {})
+        except Exception:
+            prev_prices = {}
+
+    if not prev_prices:
+        with open(state_path, "w", encoding="utf-8") as f:
+            json.dump({"updated_at": f"{date_str} {time_str}", "prices": current_prices}, f, ensure_ascii=False, indent=2)
+        print("Initialized market_state.json baseline:", current_prices)
+        return
+
+    alerts = []
+    for title, cur_val in current_prices.items():
+        prev_val = prev_prices.get(title, 0)
+        if cur_val > 0 and prev_val > 0:
+            diff_pct = ((cur_val - prev_val) / prev_val) * 100.0
+            if abs(diff_pct) >= threshold_pct:
+                alerts.append((title, prev_val, cur_val, diff_pct))
+
+    if not alerts:
+        print(f"Market calm (all changes < {threshold_pct}%). No alert sent.")
+        return
+
+    # Save new baseline when alert triggers
+    with open(state_path, "w", encoding="utf-8") as f:
+        json.dump({"updated_at": f"{date_str} {time_str}", "prices": current_prices}, f, ensure_ascii=False, indent=2)
+
+    out_img = os.path.join(BASE_DIR, "output_alert.jpg")
+    build_market_card(items, date_str, time_str, out_img)
+
+    lines = [f"🚨 <b>هشدار فوری نوسان بازار | تغییر ناگهانی نرخ‌ها</b>\n\n▫️ {date_str} | ساعت {time_str}\n"]
+    for title, prev_val, cur_val, diff_pct in alerts:
+        direction = "جهش" if diff_pct > 0 else "ریزش"
+        icon = "📈" if diff_pct > 0 else "📉"
+        sign = "+" if diff_pct > 0 else "-"
+        lines.append(
+            f"{icon} <b>{title}:</b> {direction} {sign}{to_fa_nums(f'{abs(diff_pct):.2f}')}% "
+            f"(از {to_fa_nums(f'{prev_val:,}')} به <b>{to_fa_nums(f'{cur_val:,}')} تومان</b>)"
+        )
+    lines.append("\n───────\nروز آنلاین 🆔 @RoozOnlineChannel")
+    caption = "\n".join(lines)
+
+    if not dry_run:
+        send_telegram_photo(token, chat_id, out_img, caption, "🔥")
+    else:
+        print("Dry-run price alert triggered:", alerts)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["auto", "morning", "market", "afternoon", "night"], default="auto")
+    parser.add_argument("--mode", choices=["auto", "morning", "market", "afternoon", "night", "alert"], default="auto")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -550,6 +618,10 @@ def main():
     chat_id = os.environ.get("CHAT_ID", "")
     if not args.dry_run and (not token or not chat_id):
         raise RuntimeError("BOT_TOKEN and CHAT_ID environment variables are required.")
+
+    if mode == "alert":
+        run_price_alert(token, chat_id, date_str, time_str, args.dry_run)
+        return
 
     if mode == "morning":
         gregorian_str, hijri_str, timings = fetch_morning_data()
