@@ -838,9 +838,196 @@ def run_daily_report(token: str, chat_id: str, admin_chat_id: str, date_str: str
     print("Admin report sent:", r_send.json().get("ok"))
 
 
+POLL_BANK = [
+    {
+        "question": "📊 به نظر شما روند بازار طلا و سکه در هفته جاری چگونه خواهد بود؟",
+        "options": ["📈 صعودی و افزایشی", "📉 نزولی و اصلاحی", "⚖️ نوسان محدود و آرام", "🤔 منتظر اخبار سیاسی و اقتصادی"],
+    },
+    {
+        "question": "📰 در کانال‌های خبری، کدام بخش برایتان جذاب‌تر و کاربردی‌تر است؟",
+        "options": ["💰 نبض لحظه‌ای طلا، سکه و دلار", "🚨 اخبار فوری و تعطیلی‌ها", "🏛 دیپلماسی و سیاست", "⚽️ ورزش و فوتبال"],
+    },
+    {
+        "question": "🏦 در شرایط فعلی بازار، کدام گزینه را برای حفظ ارزش سرمایه مناسب‌تر می‌دانید؟",
+        "options": ["🪙 سکه و طلای آب‌شده", "💵 دلار یا تتر", "📈 بورس و صندوق‌های درآمد ثابت", "🏠 ملک یا خودرو"],
+    },
+    {
+        "question": "⏰ بهترین زمان برای مطالعه جمع‌بندی اخبار روز از نظر شما چه ساعتی است؟",
+        "options": ["☀️ صبح زود (۷:۳۰ تا ۹)", "🕛 ظهر (۱۲ تا ۱۴)", "🌆 عصر (۱۷ تا ۱۹)", "🌙 شب (۲۱ تا ۲۳)"],
+    },
+]
+
+
+def run_poll(token: str, chat_id: str, dry_run: bool):
+    """Send a native interactive Telegram poll and rotate index in poll_state.json."""
+    state_path = os.path.join(BASE_DIR, "poll_state.json")
+    idx = 0
+    if os.path.exists(state_path):
+        try:
+            with open(state_path, "r", encoding="utf-8") as f:
+                idx = int(json.load(f).get("next_index", 0))
+        except Exception:
+            idx = 0
+
+    poll = POLL_BANK[idx % len(POLL_BANK)]
+    next_idx = (idx + 1) % len(POLL_BANK)
+    with open(state_path, "w", encoding="utf-8") as f:
+        json.dump({"next_index": next_idx}, f, ensure_ascii=False, indent=2)
+
+    if dry_run:
+        print("Dry-run poll:", poll["question"], poll["options"])
+        return
+
+    r = requests.post(
+        f"https://api.telegram.org/bot{token}/sendPoll",
+        json={
+            "chat_id": chat_id,
+            "question": poll["question"],
+            "options": [{"text": opt} for opt in poll["options"]],
+            "is_anonymous": True,
+            "allows_multiple_answers": False,
+        },
+        timeout=15,
+    )
+    print("SendPoll response:", r.json().get("ok"), r.json().get("description", ""))
+
+
+def archive_market_snapshot(j_date_key: str):
+    """Fetch live rates and store daily snapshot in market_history.json."""
+    hist_path = os.path.join(BASE_DIR, "market_history.json")
+    items = fetch_market_items()
+    if not items:
+        return None, None
+    tracked = ["طلای ۱۸ عیار", "سکه طرح جدید (امامی)", "دلار آزاد تهران", "تتر دیجیتال"]
+    snap = {it["title"]: parse_price_int(it["price"]) for it in items if it["title"] in tracked}
+
+    history = {}
+    if os.path.exists(hist_path):
+        try:
+            with open(hist_path, "r", encoding="utf-8") as f:
+                history = json.load(f)
+        except Exception:
+            history = {}
+
+    history[j_date_key] = snap
+    # Keep last 30 days
+    sorted_keys = sorted(history.keys())[-30:]
+    history = {k: history[k] for k in sorted_keys}
+    with open(hist_path, "w", encoding="utf-8") as f:
+        json.dump(history, f, ensure_ascii=False, indent=2)
+    return history, items
+
+
+def build_weekly_chart_card(rows, start_date: str, end_date: str, out_path: str):
+    width, height = 1100, 960
+    canvas = Image.new("RGB", (width, height), color="#070d18")
+    draw = ImageDraw.Draw(canvas)
+    for y in range(height):
+        ratio = y / height
+        draw.line([(0, y), (width, y)], fill=(int(7 + 10 * ratio), int(12 + 15 * ratio), int(24 + 20 * (1 - ratio * 0.35))))
+
+    glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw_g = ImageDraw.Draw(glow)
+    draw_g.ellipse([width - 320, -100, width + 250, 400], fill=(212, 175, 55, 35))
+    draw_g.ellipse([-120, 80, 360, 560], fill=(0, 140, 240, 30))
+    canvas = Image.alpha_composite(canvas.convert("RGBA"), glow).convert("RGB")
+
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "BTitrBd.ttf"), 42)
+    font_num = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 32)
+    font_title = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 30)
+    font_bold = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 32)
+    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 24)
+    font_en = ImageFont.truetype(os.path.join(FONTS_DIR, "bahnschrift.ttf"), 22)
+
+    draw_top = ImageDraw.Draw(canvas)
+    draw_top.text((width - 60, 52), fa("کارنامه هفتگی طلا، سکه و دلار"), fill="#ffd700", font=font_titr, anchor="ra")
+    if os.path.exists(LOGO_PATH):
+        logo_size = 85
+        logo = Image.open(LOGO_PATH).convert("RGBA").resize((logo_size, logo_size), Image.Resampling.LANCZOS)
+        mask = Image.new("L", (logo_size, logo_size), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, logo_size, logo_size), fill=255)
+        logo_circ = Image.new("RGBA", (logo_size, logo_size), (0, 0, 0, 0))
+        logo_circ.paste(logo, (0, 0), mask)
+        ImageDraw.Draw(logo_circ).ellipse((1, 1, logo_size - 2, logo_size - 2), outline=(212, 175, 55, 220), width=3)
+        canvas.paste(logo_circ, (60, 45), logo_circ)
+
+    draw_top.text((160, 52), fa("روز آنلاین"), fill="#ffffff", font=font_bold)
+    draw_top.text((160, 95), "ROOZ ONLINE", fill="#d4af37", font=font_en)
+    draw_top.line([(60, 150), (width - 60, 150)], fill="#d4af37", width=2)
+
+    draw_top.text((width // 2, 180), fa(f"مقایسه بازه {to_fa_nums(start_date)} تا {to_fa_nums(end_date)}"), fill="#cbd5e1", font=font_sub, anchor="ma")
+
+    start_y, row_h, row_gap = 240, 130, 22
+    for idx, (title, old_v, new_v, diff_pct) in enumerate(rows):
+        ry = start_y + idx * (row_h + row_gap)
+        rx1, rx2 = 60, width - 60
+        ov = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        ind_col = (34, 197, 94) if diff_pct > 0 else ((239, 68, 68) if diff_pct < 0 else (148, 163, 184))
+        ImageDraw.Draw(ov).rounded_rectangle([(rx1, ry), (rx2, ry + row_h)], radius=14, fill=(14, 25, 48, 235), outline=(50, 75, 120, 120), width=1)
+        ImageDraw.Draw(ov).rounded_rectangle([(rx1 + 10, ry + 18), (rx1 + 16, ry + row_h - 18)], radius=3, fill=ind_col)
+        canvas = Image.alpha_composite(canvas.convert("RGBA"), ov).convert("RGB")
+
+        d_item = ImageDraw.Draw(canvas)
+        d_item.text((rx2 - 28, ry + 26), fa(title), fill="#ffffff", font=font_title, anchor="ra")
+        d_item.text((rx2 - 28, ry + 76), fa(f"ابتدای هفته: {to_fa_nums(f'{old_v:,}')} تومان"), fill="#94a3b8", font=font_sub, anchor="ra")
+        d_item.text((rx1 + 290, ry + 42), fa(f"{to_fa_nums(f'{new_v:,}')} تومان"), fill="#f8fafc", font=font_num)
+
+        sign = "+" if diff_pct > 0 else ("-" if diff_pct < 0 else "")
+        pct_str = f"({sign}{to_fa_nums(f'{abs(diff_pct):.2f}')}%)"
+        d_item.text((rx1 + 45, ry + 46), fa(pct_str), fill=ind_col, font=font_bold)
+
+    draw_footer(canvas, width, height, "گزارش تحلیلی هفتگی بازار")
+    canvas.save(out_path, "JPEG", quality=96)
+
+
+def run_weekly_chart(token: str, chat_id: str, date_str: str, dry_run: bool):
+    utc_now = datetime.datetime.now(datetime.timezone.utc)
+    tehran_dt = utc_now.astimezone(TEHRAN_TZ)
+    j_now = jdatetime.datetime.fromgregorian(datetime=tehran_dt.replace(tzinfo=None))
+    today_key = f"{j_now.year:04d}/{j_now.month:02d}/{j_now.day:02d}"
+
+    history, _ = archive_market_snapshot(today_key)
+    if not history or len(history) < 2:
+        print("Not enough historical days yet (need >= 2 days in market_history.json).")
+        return
+
+    keys = sorted(history.keys())
+    start_key = keys[max(0, len(keys) - 7)]
+    end_key = keys[-1]
+    start_snap = history[start_key]
+    end_snap = history[end_key]
+
+    rows = []
+    for title in ["طلای ۱۸ عیار", "سکه طرح جدید (امامی)", "دلار آزاد تهران", "تتر دیجیتال"]:
+        old_v = start_snap.get(title, 0)
+        new_v = end_snap.get(title, 0)
+        if old_v > 0 and new_v > 0:
+            diff_pct = ((new_v - old_v) / old_v) * 100.0
+            rows.append((title, old_v, new_v, diff_pct))
+
+    if not rows:
+        print("No matching items for weekly chart.")
+        return
+
+    out_img = os.path.join(BASE_DIR, "output_weekly_chart.jpg")
+    build_weekly_chart_card(rows, start_key, end_key, out_img)
+    lines = [f"📊 <b>کارنامه هفتگی بازار | جمع‌بندی نوسانات</b>\n\n▫️ بازه {to_fa_nums(start_key)} تا {to_fa_nums(end_key)}\n"]
+    for title, old_v, new_v, diff_pct in rows:
+        icon = "📈" if diff_pct > 0 else ("📉" if diff_pct < 0 else "⚖️")
+        sign = "+" if diff_pct > 0 else ("-" if diff_pct < 0 else "")
+        lines.append(f"{icon} <b>{title}:</b> {to_fa_nums(f'{new_v:,}')} تومان ({sign}{to_fa_nums(f'{abs(diff_pct):.2f}')}%)")
+    lines.append("\n───────\nروز آنلاین 🆔 @RoozOnlineChannel")
+    caption = "\n".join(lines)
+
+    if not dry_run:
+        send_telegram_photo(token, chat_id, out_img, caption, "🔥")
+    else:
+        print("Dry-run weekly chart generated:", out_img)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["auto", "morning", "market", "afternoon", "night", "alert", "breaking", "report"], default="auto")
+    parser.add_argument("--mode", choices=["auto", "morning", "market", "afternoon", "night", "alert", "breaking", "report", "poll", "weekly_chart"], default="auto")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -873,6 +1060,17 @@ def main():
     if mode == "report":
         admin_chat_id = os.environ.get("ADMIN_CHAT_ID", "")
         run_daily_report(token, chat_id, admin_chat_id, date_str, time_str, args.dry_run)
+        utc_now = datetime.datetime.now(datetime.timezone.utc).astimezone(TEHRAN_TZ)
+        j_now = jdatetime.datetime.fromgregorian(datetime=utc_now.replace(tzinfo=None))
+        archive_market_snapshot(f"{j_now.year:04d}/{j_now.month:02d}/{j_now.day:02d}")
+        return
+
+    if mode == "poll":
+        run_poll(token, chat_id, args.dry_run)
+        return
+
+    if mode == "weekly_chart":
+        run_weekly_chart(token, chat_id, date_str, args.dry_run)
         return
 
     if mode == "morning":
