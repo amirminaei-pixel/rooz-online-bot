@@ -384,9 +384,135 @@ def send_telegram_photo(token, chat_id, photo_path, caption, emoji="🔥"):
         )
 
 
+def fetch_morning_data():
+    """Fetch Tehran prayer times (Method 7 - University of Tehran) and Hijri date."""
+    utc_now = datetime.datetime.now(datetime.timezone.utc)
+    tehran_dt = utc_now.astimezone(TEHRAN_TZ)
+    gregorian_str = tehran_dt.strftime("%d %B %Y")
+    hijri_str = ""
+    timings = {
+        "Fajr": "05:25",
+        "Sunrise": "06:53",
+        "Dhuhr": "11:53",
+        "Sunset": "16:51",
+        "Maghrib": "17:11",
+        "Midnight": "23:52",
+    }
+    try:
+        r = requests.get(
+            "https://api.aladhan.com/v1/timingsByCity?city=Tehran&country=Iran&method=7",
+            timeout=10,
+        )
+        if r.status_code == 200:
+            data = r.json()["data"]
+            raw_t = data["timings"]
+            for k in timings:
+                if k in raw_t:
+                    timings[k] = raw_t[k].split(" ")[0]
+            h = data["date"]["hijri"]
+            hijri_str = f"{to_fa_nums(h['day'])} {h['month']['ar']} {to_fa_nums(h['year'])}"
+    except Exception as exc:
+        print("Aladhan fetch error:", exc)
+    return gregorian_str, hijri_str, timings
+
+
+def build_morning_card(date_str, hijri_str, gregorian_str, timings, out_path):
+    width, height = 1200, 740
+    canvas = Image.new("RGB", (width, height), color="#060c18")
+    draw = ImageDraw.Draw(canvas)
+    for y in range(height):
+        ratio = y / height
+        draw.line([(0, y), (width, y)], fill=(int(6 + 14 * ratio), int(12 + 16 * ratio), int(24 + 26 * (1 - ratio * 0.3))))
+
+    glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw_g = ImageDraw.Draw(glow)
+    draw_g.ellipse([width - 360, -120, width + 220, 420], fill=(245, 158, 11, 45))
+    draw_g.ellipse([-140, 120, 340, 560], fill=(14, 165, 233, 30))
+    canvas = Image.alpha_composite(canvas.convert("RGBA"), glow).convert("RGB")
+
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "BTitrBd.ttf"), 50)
+    font_lg = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 34)
+    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 26)
+    font_bold = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 30)
+    font_en = ImageFont.truetype(os.path.join(FONTS_DIR, "bahnschrift.ttf"), 26)
+
+    if os.path.exists(LOGO_PATH):
+        logo_size = 110
+        logo = Image.open(LOGO_PATH).convert("RGBA").resize((logo_size, logo_size), Image.Resampling.LANCZOS)
+        mask = Image.new("L", (logo_size, logo_size), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, logo_size, logo_size), fill=255)
+        logo_circ = Image.new("RGBA", (logo_size, logo_size), (0, 0, 0, 0))
+        logo_circ.paste(logo, (0, 0), mask)
+        ImageDraw.Draw(logo_circ).ellipse((2, 2, logo_size - 4, logo_size - 4), outline=(212, 175, 55, 230), width=3)
+        canvas.paste(logo_circ, (70, 45), logo_circ)
+
+    draw_top = ImageDraw.Draw(canvas)
+    draw_top.text((200, 55), fa("روز آنلاین"), fill="#ffffff", font=font_bold)
+    draw_top.text((200, 102), "ROOZ ONLINE", fill="#d4af37", font=font_en)
+    draw_top.text((width - 70, 52), fa("سلام صبح بخیر، تقویم روز"), fill="#ffd700", font=font_titr, anchor="ra")
+    draw_top.line([(70, 175), (width - 70, 175)], fill="#d4af37", width=2)
+
+    # 3 Date Cards (Shamsi, Hijri, Gregorian)
+    card_y, card_h = 205, 130
+    cw = 330
+    gap = 35
+    sx = (width - (3 * cw + 2 * gap)) // 2
+    ov = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw_ov = ImageDraw.Draw(ov)
+    for idx in range(3):
+        cx1 = sx + idx * (cw + gap)
+        border = (212, 175, 55, 190) if idx == 2 else (56, 82, 130, 130)
+        bg = (18, 36, 68, 235) if idx == 2 else (12, 24, 46, 235)
+        draw_ov.rounded_rectangle([(cx1, card_y), (cx1 + cw, card_y + card_h)], radius=14, fill=bg, outline=border, width=1)
+    canvas = Image.alpha_composite(canvas.convert("RGBA"), ov).convert("RGB")
+
+    draw_d = ImageDraw.Draw(canvas)
+    # Left: Gregorian
+    draw_d.text((sx + cw // 2, card_y + 24), fa("تاریخ میلادی"), fill="#94a3b8", font=font_sub, anchor="ma")
+    draw_d.text((sx + cw // 2, card_y + 72), gregorian_str, fill="#f8fafc", font=font_en, anchor="ma")
+    # Center: Hijri
+    cx_mid = sx + cw + gap
+    draw_d.text((cx_mid + cw // 2, card_y + 24), fa("تاریخ قمری"), fill="#94a3b8", font=font_sub, anchor="ma")
+    draw_d.text((cx_mid + cw // 2, card_y + 70), fa(hijri_str or "—"), fill="#f8fafc", font=font_sub, anchor="ma")
+    # Right: Shamsi
+    cx_right = sx + 2 * (cw + gap)
+    draw_d.text((cx_right + cw // 2, card_y + 24), fa("تقویم رسمی خورشیدی"), fill="#ffd700", font=font_sub, anchor="ma")
+    draw_d.text((cx_right + cw // 2, card_y + 68), fa(date_str), fill="#ffffff", font=font_bold, anchor="ma")
+
+    # Prayer times section header
+    draw_d.text((width - 70, 370), fa("اوقات شرعی به افق تهران"), fill="#e2e8f0", font=font_lg, anchor="ra")
+
+    prayer_items = [
+        ("نیمه‌شب شرعی", timings["Midnight"]),
+        ("اذان مغرب", timings["Maghrib"]),
+        ("غروب آفتاب", timings["Sunset"]),
+        ("اذان ظهر", timings["Dhuhr"]),
+        ("طلوع آفتاب", timings["Sunrise"]),
+        ("اذان صبح", timings["Fajr"]),
+    ]
+    py, ph = 430, 145
+    pw = 160
+    pgap = 20
+    psx = (width - (6 * pw + 5 * pgap)) // 2
+    ov_p = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw_p = ImageDraw.Draw(ov_p)
+    for idx in range(6):
+        px1 = psx + idx * (pw + pgap)
+        draw_p.rounded_rectangle([(px1, py), (px1 + pw, py + ph)], radius=12, fill=(14, 26, 48, 235), outline=(212, 175, 55, 100), width=1)
+    canvas = Image.alpha_composite(canvas.convert("RGBA"), ov_p).convert("RGB")
+    draw_pt = ImageDraw.Draw(canvas)
+    for idx, (label, tm) in enumerate(prayer_items):
+        px1 = psx + idx * (pw + pgap)
+        draw_pt.text((px1 + pw // 2, py + 28), fa(label), fill="#94a3b8", font=font_sub, anchor="ma")
+        draw_pt.text((px1 + pw // 2, py + 82), fa(to_fa_nums(tm)), fill="#ffd700", font=font_lg, anchor="ma")
+
+    draw_footer(canvas, width, height, "آغاز روز با تقویم رسمی و اوقات شرعی")
+    canvas.save(out_path, "JPEG", quality=96)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["auto", "market", "afternoon", "night"], default="auto")
+    parser.add_argument("--mode", choices=["auto", "morning", "market", "afternoon", "night"], default="auto")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -394,7 +520,9 @@ def main():
     mode = args.mode
     if mode == "auto":
         hr = tehran_dt.hour
-        if hr < 14:
+        if hr < 10:
+            mode = "morning"
+        elif hr < 14:
             mode = "market"
         elif hr < 19:
             mode = "afternoon"
@@ -406,7 +534,27 @@ def main():
     if not args.dry_run and (not token or not chat_id):
         raise RuntimeError("BOT_TOKEN and CHAT_ID environment variables are required.")
 
-    if mode == "market":
+    if mode == "morning":
+        gregorian_str, hijri_str, timings = fetch_morning_data()
+        out_img = os.path.join(BASE_DIR, "output_morning.jpg")
+        build_morning_card(date_str, hijri_str, gregorian_str, timings, out_img)
+        caption = (
+            f"☀️ <b>سلام صبح بخیر | تقویم روز و اوقات شرعی</b>\n\n"
+            f"📅 {date_str}\n"
+            f"🌙 {hijri_str or '—'}\n"
+            f"🌍 {gregorian_str}\n\n"
+            f"🕌 <b>اوقات شرعی تهران:</b>\n"
+            f"▫️ اذان صبح: {to_fa_nums(timings['Fajr'])} | طلوع: {to_fa_nums(timings['Sunrise'])}\n"
+            f"▫️ اذان ظهر: {to_fa_nums(timings['Dhuhr'])} | غروب: {to_fa_nums(timings['Sunset'])}\n"
+            f"▫️ اذان مغرب: {to_fa_nums(timings['Maghrib'])} | نیمه‌شب: {to_fa_nums(timings['Midnight'])}\n\n"
+            f"───────\n"
+            f"روز آنلاین 🆔 @RoozOnlineChannel"
+        )
+        if not args.dry_run:
+            send_telegram_photo(token, chat_id, out_img, caption, "❤️")
+        else:
+            print("Dry-run morning card generated:", out_img)
+    elif mode == "market":
         items = fetch_market_items()
         if not items:
             print("No live market items fetched; skipping post to avoid stale numbers.")
