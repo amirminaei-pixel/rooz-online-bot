@@ -1,0 +1,27 @@
+name: Rooz Online Interactive Poll
+on:
+  schedule:
+    - cron: '0 16 * * 1,4'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+        run: python publish.py --mode poll
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -f poll_state.json ]; then
+            git add poll_state.json
+            git diff --staged --quiet || (git commit -m "Update poll_state.json" && git push)
+          fi
