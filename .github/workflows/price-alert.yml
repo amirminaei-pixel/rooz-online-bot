@@ -1,0 +1,44 @@
+name: Rooz Online Price Alert Radar
+
+on:
+  schedule:
+    # Every 30 mins during Tehran market hours (~09:30 to 19:00 Tehran = 06:00 to 15:30 UTC)
+    - cron: '*/30 6-15 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  price-alert:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run Price Alert Radar
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+        run: |
+          python publish.py --mode alert
+
+      - name: Save market_state.json if updated
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -f market_state.json ]; then
+            git add market_state.json
+            git diff --staged --quiet || (git commit -m "Update market_state.json baseline" && git push)
+          fi
