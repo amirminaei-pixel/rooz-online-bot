@@ -595,9 +595,178 @@ def run_price_alert(token: str, chat_id: str, date_str: str, time_str: str, dry_
         print("Dry-run price alert triggered:", alerts)
 
 
+BREAKING_KEYWORDS = [
+    "فوری",
+    "تعطیل",
+    "تعطیلی",
+    "هشدار",
+    "زلزله",
+    "تصویب",
+    "ابلاغ",
+    "یارانه",
+    "بنزین",
+    "مدارس",
+    "آلودگی هوا",
+    "آتش‌بس",
+    "حمله",
+    "شهادت",
+    "درگذشت",
+]
+
+
+def wrap_fa_lines(text: str, max_chars: int = 38):
+    words = text.split()
+    lines, cur = [], ""
+    for w in words:
+        if len(cur) + len(w) + 1 <= max_chars:
+            cur = f"{cur} {w}".strip()
+        else:
+            if cur:
+                lines.append(cur)
+            cur = w
+    if cur:
+        lines.append(cur)
+    return lines[:2]
+
+
+def build_breaking_banner(category_fa: str, headline_fa: str, date_str: str, out_path: str):
+    width, height = 1200, 630
+    canvas = Image.new("RGB", (width, height), color="#090712")
+    draw = ImageDraw.Draw(canvas)
+    for y in range(height):
+        ratio = y / height
+        draw.line([(0, y), (width, y)], fill=(int(14 + 18 * (1 - ratio)), int(7 + 8 * ratio), int(18 + 20 * ratio)))
+
+    glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw_g = ImageDraw.Draw(glow)
+    draw_g.ellipse([-120, -120, 420, 380], fill=(220, 38, 38, 55))
+    draw_g.ellipse([width - 350, 80, width + 220, 560], fill=(212, 175, 55, 35))
+    canvas = Image.alpha_composite(canvas.convert("RGBA"), glow).convert("RGB")
+
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "BTitrBd.ttf"), 46)
+    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 27)
+    font_bold = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 32)
+
+    if os.path.exists(LOGO_PATH):
+        logo_size = 150
+        logo = Image.open(LOGO_PATH).convert("RGBA").resize((logo_size, logo_size), Image.Resampling.LANCZOS)
+        mask = Image.new("L", (logo_size, logo_size), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, logo_size, logo_size), fill=255)
+        logo_circ = Image.new("RGBA", (logo_size, logo_size), (0, 0, 0, 0))
+        logo_circ.paste(logo, (0, 0), mask)
+        ImageDraw.Draw(logo_circ).ellipse((2, 2, logo_size - 4, logo_size - 4), outline=(212, 175, 55, 240), width=4)
+        canvas.paste(logo_circ, (80, 120), logo_circ)
+
+    ov = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw_ov = ImageDraw.Draw(ov)
+    rx1, ry1, rx2, ry2 = width - 310, 75, width - 80, 130
+    draw_ov.rounded_rectangle([(rx1, ry1), (rx2, ry2)], radius=12, fill=(220, 38, 38, 240), outline=(255, 200, 200, 180), width=1)
+    draw_ov.ellipse([rx2 - 32, ry1 + 20, rx2 - 18, ry1 + 34], fill=(255, 255, 255, 255))
+    canvas = Image.alpha_composite(canvas.convert("RGBA"), ov).convert("RGB")
+
+    draw_t = ImageDraw.Draw(canvas)
+    draw_t.text((rx1 + 32, ry1 + 10), fa("خبر فوری"), fill="#ffffff", font=font_bold)
+    draw_t.text((rx1 - 25, ry1 + 12), fa(category_fa), fill="#cbd5e1", font=font_sub, anchor="ra")
+
+    lines = wrap_fa_lines(headline_fa, max_chars=36)
+    for idx, ln in enumerate(lines):
+        draw_t.text((width - 80, 175 + idx * 82), fa(ln), fill="#ffd700", font=font_titr, anchor="ra")
+
+    draw_t.text((width - 80, 390), fa(date_str), fill="#94a3b8", font=font_sub, anchor="ra")
+    draw_footer(canvas, width, height, "پوشش لحظه‌ای اخبار فوری")
+    canvas.save(out_path, "JPEG", quality=96)
+
+
+def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str, dry_run: bool):
+    """Watch authorized RSS feeds, deduplicate with seen_news.json, and post breaking items."""
+    seen_path = os.path.join(BASE_DIR, "seen_news.json")
+    feeds = [
+        ("دیپلماسی و سیاست", ["https://www.irna.ir/rss?tp=14", "https://www.isna.ir/rss?tp=14"]),
+        ("اقتصاد و معیشت", ["https://www.isna.ir/rss?tp=20", "https://www.irna.ir/rss?tp=20"]),
+        ("اجتماعی و شهری", ["https://www.isna.ir/rss?tp=1", "https://www.mehrnews.com/rss?tp=4"]),
+        ("بین‌الملل", ["https://www.mehrnews.com/rss?tp=8", "https://www.irna.ir/rss?tp=1"]),
+        ("ورزش و فوتبال", ["https://www.isna.ir/rss?tp=24", "https://www.irna.ir/rss?tp=24"]),
+    ]
+    headers = {"User-Agent": "Mozilla/5.0"}
+
+    seen_list = []
+    is_first_init = not os.path.exists(seen_path)
+    if not is_first_init:
+        try:
+            with open(seen_path, "r", encoding="utf-8") as f:
+                seen_list = json.load(f).get("seen", [])
+        except Exception:
+            seen_list = []
+
+    seen_set = set(seen_list)
+    collected = []
+    for cat, urls in feeds:
+        for url in urls:
+            try:
+                r = requests.get(url, headers=headers, timeout=10)
+                if r.status_code != 200:
+                    continue
+                root = ET.fromstring(r.content)
+                for item in root.findall(".//item")[:5]:
+                    title = (item.findtext("title") or "").strip()
+                    link = (item.findtext("link") or title).strip()
+                    desc = re.sub(r"<[^>]+>", "", (item.findtext("description") or "")).strip()
+                    combined = f"{title} {desc}".lower()
+                    if any(b in combined for b in BLOCKED_KEYWORDS) or not title:
+                        continue
+                    collected.append((cat, title, desc, link))
+                break
+            except Exception as exc:
+                print(f"Breaking RSS error ({url}):", exc)
+
+    if is_first_init:
+        init_seen = [c[3] for c in collected][-100:]
+        with open(seen_path, "w", encoding="utf-8") as f:
+            json.dump({"seen": init_seen}, f, ensure_ascii=False, indent=2)
+        print(f"Initialized seen_news.json with {len(init_seen)} items.")
+        return
+
+    chosen = None
+    for cat, title, desc, link in collected:
+        if link not in seen_set and title not in seen_set:
+            if any(k in title for k in BREAKING_KEYWORDS):
+                chosen = (cat, title, desc, link)
+                break
+
+    for _, title, _, link in collected:
+        if link not in seen_set:
+            seen_list.append(link)
+        if title not in seen_set:
+            seen_list.append(title)
+    seen_list = seen_list[-150:]
+
+    with open(seen_path, "w", encoding="utf-8") as f:
+        json.dump({"seen": seen_list}, f, ensure_ascii=False, indent=2)
+
+    if not chosen:
+        print("No new breaking headlines found.")
+        return
+
+    cat, title, desc, link = chosen
+    short_desc = (desc[:260] + "...") if len(desc) > 260 else desc
+    out_img = os.path.join(BASE_DIR, "output_breaking.jpg")
+    build_breaking_banner(cat, title, f"{date_str}، ساعت {time_str}", out_img)
+    caption = (
+        f"🚨 <b>فوری | {title}</b>\n\n"
+        f"▫️ {cat} | {date_str}، ساعت {time_str}\n\n"
+        f"{short_desc}\n\n"
+        f"───────\n"
+        f"روز آنلاین 🆔 @RoozOnlineChannel"
+    )
+    if not dry_run:
+        send_telegram_photo(token, chat_id, out_img, caption[:1020], "🔥")
+    else:
+        print("Dry-run breaking news matched:", title)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["auto", "morning", "market", "afternoon", "night", "alert"], default="auto")
+    parser.add_argument("--mode", choices=["auto", "morning", "market", "afternoon", "night", "alert", "breaking"], default="auto")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -621,6 +790,10 @@ def main():
 
     if mode == "alert":
         run_price_alert(token, chat_id, date_str, time_str, args.dry_run)
+        return
+
+    if mode == "breaking":
+        run_breaking_watcher(token, chat_id, date_str, time_str, args.dry_run)
         return
 
     if mode == "morning":
