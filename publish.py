@@ -1025,9 +1025,96 @@ def run_weekly_chart(token: str, chat_id: str, date_str: str, dry_run: bool):
         print("Dry-run weekly chart generated:", out_img)
 
 
+def run_admin_commands(token: str, chat_id: str, admin_chat_id: str, date_str: str, time_str: str, dry_run: bool):
+    """Poll Telegram getUpdates for commands sent privately by ADMIN_CHAT_ID."""
+    if not admin_chat_id:
+        return
+    offset_path = os.path.join(BASE_DIR, "bot_offset.json")
+    offset = 0
+    if os.path.exists(offset_path):
+        try:
+            with open(offset_path, "r", encoding="utf-8") as f:
+                offset = int(json.load(f).get("offset", 0))
+        except Exception:
+            offset = 0
+
+    try:
+        r = requests.get(f"https://api.telegram.org/bot{token}/getUpdates", params={"offset": offset, "timeout": 5}, timeout=10)
+        updates = r.json().get("result", [])
+    except Exception as exc:
+        print("getUpdates error:", exc)
+        return
+
+    if not updates:
+        return
+
+    max_uid = offset
+    for upd in updates:
+        uid = upd.get("update_id", 0)
+        if uid >= max_uid:
+            max_uid = uid + 1
+        msg = upd.get("message") or {}
+        sender_id = str(msg.get("chat", {}).get("id", ""))
+        text = (msg.get("text") or "").strip().lower()
+        if sender_id != str(admin_chat_id) or not text:
+            continue
+
+        print(f"Processing admin command: {text}")
+        if dry_run:
+            continue
+
+        if text.startswith("/help") or text.startswith("/start"):
+            help_msg = (
+                "🤖 <b>دستورات کنترل از راه دور روز آنلاین:</b>\n\n"
+                "▫️ /stats — دریافت آمار لحظه‌ای اعضا و بازدیدها\n"
+                "▫️ /market — انتشار فوری کارت جدید قیمت طلا و ارز\n"
+                "▫️ /news — انتشار فوری بسته اخبار روز\n"
+                "▫️ /poll — ارسال نظرسنجی جدید در کانال\n"
+                "▫️ /morning — ارسال کارت تقویم و اوقات شرعی\n\n"
+                "<i>(دستورات حداکثر ظرف ۱۵ تا ۳۰ دقیقه پردازش می‌شوند)</i>"
+            )
+            requests.post(f"https://api.telegram.org/bot{token}/sendMessage", data={"chat_id": admin_chat_id, "text": help_msg, "parse_mode": "HTML"}, timeout=10)
+        elif text.startswith("/stats"):
+            run_daily_report(token, chat_id, admin_chat_id, date_str, time_str, False)
+        elif text.startswith("/market"):
+            items = fetch_market_items()
+            if items:
+                out_img = os.path.join(BASE_DIR, "output_market.jpg")
+                build_market_card(items, date_str, time_str, out_img)
+                lines = [f"📈 <b>نبض بازار | قیمت طلا، سکه و ارز</b>\n\n▫️ {date_str} | ساعت {time_str}\n"]
+                for it in items:
+                    icon = "📈" if it["trend"] == "up" else ("📉" if it["trend"] == "down" else "⚖️")
+                    lines.append(f"▫️ {it['title']}: {it['price']} {it['unit']} {it['change']} {icon}")
+                lines.append("\n───────\nروز آنلاین 🆔 @RoozOnlineChannel")
+                send_telegram_photo(token, chat_id, out_img, "\n".join(lines), "🔥")
+                requests.post(f"https://api.telegram.org/bot{token}/sendMessage", data={"chat_id": admin_chat_id, "text": "✅ کارت جدید بازار در کانال منتشر شد."}, timeout=10)
+        elif text.startswith("/news"):
+            stories = fetch_rss_news()
+            if stories:
+                out_img = os.path.join(BASE_DIR, "output_news_cmd.jpg")
+                build_bulletin_banner("سرخط اخبار روز", "گزیده مهم‌ترین رویدادهای سیاسی، اقتصادی، بین‌الملل و ورزش", date_str, out_img)
+                body = [f"{lbl} | <b>{ttl}</b>\n{dsc}" for lbl, ttl, dsc in stories]
+                cap = f"⚡️ <b>بسته سرخط اخبار روز | گزیده تحریریه</b>\n\n▫️ {date_str} | ساعت {time_str}\n\n" + "\n\n".join(body) + "\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
+                send_telegram_photo(token, chat_id, out_img, cap[:1020], "👏")
+                requests.post(f"https://api.telegram.org/bot{token}/sendMessage", data={"chat_id": admin_chat_id, "text": "✅ بسته جدید اخبار در کانال منتشر شد."}, timeout=10)
+        elif text.startswith("/poll"):
+            run_poll(token, chat_id, False)
+            requests.post(f"https://api.telegram.org/bot{token}/sendMessage", data={"chat_id": admin_chat_id, "text": "✅ نظرسنجی جدید در کانال ارسال شد."}, timeout=10)
+        elif text.startswith("/morning"):
+            g_str, h_str, tms = fetch_morning_data()
+            out_img = os.path.join(BASE_DIR, "output_morning.jpg")
+            build_morning_card(date_str, h_str, g_str, tms, out_img)
+            cap = f"☀️ <b>تقویم روز و اوقات شرعی</b>\n\n📅 {date_str}\n🌙 {h_str or '—'}\n🌍 {g_str}\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
+            send_telegram_photo(token, chat_id, out_img, cap, "❤️")
+            requests.post(f"https://api.telegram.org/bot{token}/sendMessage", data={"chat_id": admin_chat_id, "text": "✅ کارت تقویم روز منتشر شد."}, timeout=10)
+
+    with open(offset_path, "w", encoding="utf-8") as f:
+        json.dump({"offset": max_uid}, f, indent=2)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["auto", "morning", "market", "afternoon", "night", "alert", "breaking", "report", "poll", "weekly_chart"], default="auto")
+    parser.add_argument("--mode", choices=["auto", "morning", "market", "afternoon", "night", "alert", "breaking", "report", "poll", "weekly_chart", "commands"], default="auto")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -1054,7 +1141,14 @@ def main():
         return
 
     if mode == "breaking":
+        admin_chat_id = os.environ.get("ADMIN_CHAT_ID", "")
+        run_admin_commands(token, chat_id, admin_chat_id, date_str, time_str, args.dry_run)
         run_breaking_watcher(token, chat_id, date_str, time_str, args.dry_run)
+        return
+
+    if mode == "commands":
+        admin_chat_id = os.environ.get("ADMIN_CHAT_ID", "")
+        run_admin_commands(token, chat_id, admin_chat_id, date_str, time_str, args.dry_run)
         return
 
     if mode == "report":
