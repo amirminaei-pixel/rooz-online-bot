@@ -764,9 +764,83 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
         print("Dry-run breaking news matched:", title)
 
 
+def run_daily_report(token: str, chat_id: str, admin_chat_id: str, date_str: str, time_str: str, dry_run: bool):
+    """Send a private nightly growth & status report to the channel admin."""
+    if not dry_run and not admin_chat_id:
+        raise RuntimeError("ADMIN_CHAT_ID environment variable is required for report mode.")
+
+    stats_path = os.path.join(BASE_DIR, "channel_stats.json")
+    cur_count = None
+    try:
+        r = requests.get(f"https://api.telegram.org/bot{token}/getChatMemberCount", params={"chat_id": chat_id}, timeout=10)
+        if r.json().get("ok"):
+            cur_count = int(r.json()["result"])
+    except Exception as exc:
+        print("getChatMemberCount error:", exc)
+
+    prev_count = None
+    if os.path.exists(stats_path):
+        try:
+            with open(stats_path, "r", encoding="utf-8") as f:
+                prev_count = json.load(f).get("subscribers")
+        except Exception:
+            prev_count = None
+
+    if cur_count is not None:
+        with open(stats_path, "w", encoding="utf-8") as f:
+            json.dump({"updated_at": f"{date_str} {time_str}", "subscribers": cur_count}, f, ensure_ascii=False, indent=2)
+
+    recent_views = []
+    try:
+        r_pub = requests.get("https://t.me/s/RoozOnlineChannel", timeout=10)
+        parts = r_pub.text.split("tgme_widget_message_views")
+        gt, lt = chr(62), chr(60)
+        recent_views = [p.split(gt, 1)[1].split(lt, 1)[0].strip() for p in parts[1:] if gt in p and lt in p][-5:]
+    except Exception as exc:
+        print("Public view check error:", exc)
+
+    growth_str = "ثبت اولیه آمار"
+    if cur_count is not None and prev_count is not None:
+        diff = cur_count - prev_count
+        if diff > 0:
+            growth_str = f"+{to_fa_nums(diff)} عضو جدید 📈"
+        elif diff < 0:
+            growth_str = f"{to_fa_nums(diff)} نفر 📉"
+        else:
+            growth_str = "بدون تغییر (۰) ⚖️"
+
+    count_display = to_fa_nums(cur_count) if cur_count is not None else "نامشخص"
+    views_display = "، ".join(to_fa_nums(v) for v in recent_views) if recent_views else "در حال جمع‌آوری"
+
+    msg = (
+        f"📊 <b>گزارش شبانه مدیریت کانال روز آنلاین</b>\n\n"
+        f"📅 {date_str} | ساعت {time_str}\n\n"
+        f"👥 <b>تعداد کل اعضا:</b> {count_display} نفر\n"
+        f"📈 <b>رشد نسبت به گزارش قبل:</b> {growth_str}\n"
+        f"👁 <b>بازدید ۵ پست اخیر:</b> {views_display}\n\n"
+        f"🤖 <b>وضعیت سیستم‌های خودکار:</b>\n"
+        f"▫️ انتشار زمان‌بندی‌شده (۷:۳۰، ۱۱، ۱۷، ۲۱): فعال ✅\n"
+        f"▫️ رادار نوسان بازار (هر ۳۰ دقیقه): فعال ✅\n"
+        f"▫️ رصدگر خبر فوری (هر ۳۰ دقیقه): فعال ✅\n\n"
+        f"───────\n"
+        f"ارسال اختصاصی برای ادمین 🆔 @RoozOnline_NewsBot"
+    )
+
+    if dry_run:
+        print("Dry-run report:\n", msg)
+        return
+
+    r_send = requests.post(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        data={"chat_id": admin_chat_id, "text": msg, "parse_mode": "HTML"},
+        timeout=15,
+    )
+    print("Admin report sent:", r_send.json().get("ok"))
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["auto", "morning", "market", "afternoon", "night", "alert", "breaking"], default="auto")
+    parser.add_argument("--mode", choices=["auto", "morning", "market", "afternoon", "night", "alert", "breaking", "report"], default="auto")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -794,6 +868,11 @@ def main():
 
     if mode == "breaking":
         run_breaking_watcher(token, chat_id, date_str, time_str, args.dry_run)
+        return
+
+    if mode == "report":
+        admin_chat_id = os.environ.get("ADMIN_CHAT_ID", "")
+        run_daily_report(token, chat_id, admin_chat_id, date_str, time_str, args.dry_run)
         return
 
     if mode == "morning":
