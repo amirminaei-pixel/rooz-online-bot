@@ -1,45 +1,26 @@
 name: Rooz Online Admin Nightly Report
-
 on:
   schedule:
-    # 22:30 Tehran = 19:00 UTC
     - cron: '0 19 * * *'
   workflow_dispatch:
-
 permissions:
   contents: write
-
 jobs:
   daily-report:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Send Nightly Admin Report
-        env:
+      - run: pip install -r requirements.txt
+      - env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
           ADMIN_CHAT_ID: ${{ secrets.ADMIN_CHAT_ID }}
-        run: |
-          python publish.py --mode report
-
-      - name: Save channel_stats.json if updated
-        run: |
+        run: python publish.py --mode report
+      - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ -f channel_stats.json ]; then
-            git add channel_stats.json
-            git diff --staged --quiet || (git commit -m "Update channel_stats.json" && git push)
-          fi
+          git add channel_stats.json market_history.json 2>/dev/null || true
+          git diff --staged --quiet || (git commit -m "Update daily stats and market history" && git push)
