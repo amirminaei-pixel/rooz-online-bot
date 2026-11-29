@@ -7,7 +7,9 @@ import arabic_reshaper
 import jdatetime
 import requests
 from bidi.algorithm import get_display
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, features
+
+HAS_RAQM = features.check("raqm")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 FONTS_DIR = os.path.join(BASE_DIR, "fonts")
@@ -46,6 +48,8 @@ BLOCKED_KEYWORDS = ["تسنیم", "tasnim"]
 def fa(text: str) -> str:
     if not text:
         return ""
+    if HAS_RAQM:
+        return text
     return get_display(arabic_reshaper.reshape(text))
 
 
