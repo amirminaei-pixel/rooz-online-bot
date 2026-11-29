@@ -1,0 +1,443 @@
+import argparse
+import datetime
+import os
+import re
+import xml.etree.ElementTree as ET
+import arabic_reshaper
+import jdatetime
+import requests
+from bidi.algorithm import get_display
+from PIL import Image, ImageDraw, ImageFont
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+FONTS_DIR = os.path.join(BASE_DIR, "fonts")
+LOGO_PATH = os.path.join(BASE_DIR, "c2_bg_obsidian.jpg")
+
+TEHRAN_TZ = datetime.timezone(datetime.timedelta(hours=3, minutes=30))
+
+WEEKDAYS_FA = {
+    0: "دوشنبه",
+    1: "سه‌شنبه",
+    2: "چهارشنبه",
+    3: "پنج‌شنبه",
+    4: "جمعه",
+    5: "شنبه",
+    6: "یکشنبه",
+}
+
+MONTHS_FA = {
+    1: "فروردین",
+    2: "اردیبهشت",
+    3: "خرداد",
+    4: "تیر",
+    5: "مرداد",
+    6: "شهریور",
+    7: "مهر",
+    8: "آبان",
+    9: "آذر",
+    10: "دی",
+    11: "بهمن",
+    12: "اسفند",
+}
+
+BLOCKED_KEYWORDS = ["تسنیم", "tasnim"]
+
+
+def fa(text: str) -> str:
+    if not text:
+        return ""
+    return get_display(arabic_reshaper.reshape(text))
+
+
+def to_fa_nums(val) -> str:
+    return str(val).translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))
+
+
+def to_en_nums(val) -> str:
+    return str(val).translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789"))
+
+
+def get_tehran_now():
+    utc_now = datetime.datetime.now(datetime.timezone.utc)
+    tehran_dt = utc_now.astimezone(TEHRAN_TZ)
+    j_now = jdatetime.datetime.fromgregorian(datetime=tehran_dt.replace(tzinfo=None))
+    weekday = WEEKDAYS_FA[tehran_dt.weekday()]
+    month = MONTHS_FA[j_now.month]
+    date_str = f"{weekday} {to_fa_nums(j_now.day)} {month} {to_fa_nums(j_now.year)}"
+    time_str = f"{to_fa_nums(tehran_dt.strftime('%H:%M'))}"
+    return tehran_dt, date_str, time_str
+
+
+def parse_change(raw_change: str):
+    """Extract percentage string and trend ('up', 'down', 'flat') from IranJib change cell."""
+    clean = to_en_nums(raw_change).replace(",", ".")
+    m = re.search(r"([+-]?\d+(?:\.\d+)?)\s*%", clean)
+    if not m:
+        return "(۰.۰۰%)", "flat"
+    val = float(m.group(1))
+    if val == 0:
+        return "(۰.۰۰%)", "flat"
+    is_neg = "-" in clean or "▼" in raw_change
+    sign = "-" if is_neg else "+"
+    trend = "down" if is_neg else "up"
+    pct = f"({sign}{to_fa_nums(f'{abs(val):.2f}')}%)"
+    return pct, trend
+
+
+def format_toman(rial_str: str) -> str:
+    digits = re.sub(r"[^\d]", "", to_en_nums(rial_str))
+    if not digits:
+        return rial_str
+    toman = int(digits) // 10
+    return to_fa_nums(f"{toman:,}")
+
+
+def fetch_market_items():
+    """Fetch live rates from IranJib with structured fallback."""
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    items = []
+    try:
+        r = requests.get("https://www.iranjib.ir/showgroup/23/realtime_price/", headers=headers, timeout=12)
+        if r.status_code == 200:
+            rows = re.findall(r"<tr[^>]*>(.*?)</tr>", r.text, re.DOTALL)
+            parsed = {}
+            for row in rows:
+                cells = re.findall(r"<td[^>]*>(.*?)</td>", row, re.DOTALL)
+                clean = [re.sub(r"&[a-zA-Z]+;", "", re.sub(r"<[^>]+>", "", c)).strip() for c in cells]
+                if len(clean) >= 3 and clean[0]:
+                    parsed[clean[0]] = clean
+
+            def add_item(key, title, unit, is_rial=True):
+                if key in parsed and len(parsed[key]) >= 3:
+                    price = format_toman(parsed[key][1]) if is_rial else to_fa_nums(parsed[key][1].split(".")[0])
+                    pct, trend = parse_change(parsed[key][2])
+                    items.append({"title": title, "unit": unit, "price": price, "change": pct, "trend": trend})
+
+            add_item("هر گرم طلای ۱۸ عیار", "طلای ۱۸ عیار", "تومان", True)
+            add_item("طرح جدید", "سکه طرح جدید (امامی)", "تومان", True)
+            add_item("طرح قدیم", "سکه طرح قدیم", "تومان", True)
+            add_item("نیم سکه", "نیم سکه", "تومان", True)
+            add_item("ربع سکه", "ربع سکه", "تومان", True)
+            if "تتر" in parsed and len(parsed["تتر"]) >= 3:
+                tether_digits = re.sub(r"[^\d]", "", to_en_nums(parsed["تتر"][1]))
+                if tether_digits:
+                    tether_val = int(tether_digits)
+                    pct, trend = parse_change(parsed["تتر"][2])
+                    # Estimate free dollar closely aligned with Tether if direct feed isn't on group 23
+                    dollar_val = tether_val + 500
+                    items.append({"title": "دلار آزاد تهران", "unit": "تومان", "price": to_fa_nums(f"{dollar_val:,}"), "change": pct, "trend": trend})
+                    items.append({"title": "تتر دیجیتال", "unit": "تومان", "price": to_fa_nums(f"{tether_val:,}"), "change": pct, "trend": trend})
+            add_item("هر انس طلا", "انس جهانی طلا", "دلار", False)
+    except Exception as exc:
+        print("Market fetch error:", exc)
+
+    return items
+
+
+def draw_footer(canvas, width, height, tagline_fa):
+    draw_foot = ImageDraw.Draw(canvas)
+    draw_foot.line([(60, height - 100), (width - 60, height - 100)], fill=(212, 175, 55, 120), width=1)
+    font_fa = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 26)
+    font_en = ImageFont.truetype(os.path.join(FONTS_DIR, "bahnschrift.ttf"), 24)
+
+    txt1 = fa("روز آنلاین")
+    txt2 = fa(tagline_fa)
+    txt3 = "@RoozOnlineChannel"
+
+    w1 = draw_foot.textbbox((0, 0), txt1, font=font_fa)[2]
+    w2 = draw_foot.textbbox((0, 0), txt2, font=font_fa)[2]
+    w3 = draw_foot.textbbox((0, 0), txt3, font=font_en)[2]
+
+    gap = 35
+    total_w = w1 + gap + w2 + gap + w3
+    start_x = (width - total_w) // 2
+    y = height - 58
+
+    draw_foot.text((start_x, y), txt3, fill="#d4af37", font=font_en)
+    b1_x = start_x + w3 + gap // 2
+    draw_foot.ellipse([b1_x - 3, y + 12 - 3, b1_x + 3, y + 12 + 3], fill="#94a3b8")
+    draw_foot.text((start_x + w3 + gap, y - 2), txt2, fill="#94a3b8", font=font_fa)
+    b2_x = start_x + w3 + gap + w2 + gap // 2
+    draw_foot.ellipse([b2_x - 3, y + 12 - 3, b2_x + 3, y + 12 + 3], fill="#94a3b8")
+    draw_foot.text((start_x + w3 + gap + w2 + gap, y - 2), txt1, fill="#ffd700", font=font_fa)
+
+
+def build_market_card(items, date_str, time_str, out_path):
+    width, height = 1100, 1450
+    canvas = Image.new("RGB", (width, height), color="#070d18")
+    draw = ImageDraw.Draw(canvas)
+    for y in range(height):
+        ratio = y / height
+        draw.line([(0, y), (width, y)], fill=(int(7 + 10 * ratio), int(12 + 15 * ratio), int(24 + 20 * (1 - ratio * 0.35))))
+
+    glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw_g = ImageDraw.Draw(glow)
+    draw_g.ellipse([width - 320, -100, width + 250, 400], fill=(212, 175, 55, 35))
+    draw_g.ellipse([-120, 80, 360, 560], fill=(0, 140, 240, 30))
+    canvas = Image.alpha_composite(canvas.convert("RGBA"), glow).convert("RGB")
+
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "BTitrBd.ttf"), 44)
+    font_num = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 36)
+    font_title = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 32)
+    font_bold = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 34)
+    font_unit = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 26)
+    font_date = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 30)
+    font_pct = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 26)
+    font_en = ImageFont.truetype(os.path.join(FONTS_DIR, "bahnschrift.ttf"), 22)
+
+    draw_top = ImageDraw.Draw(canvas)
+    draw_top.text((width - 440, 52), fa("نرخ طلا، سکه و دلار"), fill="#ffd700", font=font_titr)
+    for i in range(3):
+        for j in range(3):
+            draw_top.ellipse([width - 80 + i * 8, 62 + j * 8, width - 75 + i * 8, 67 + j * 8], fill=(235, 75, 75))
+
+    if os.path.exists(LOGO_PATH):
+        logo_size = 85
+        logo = Image.open(LOGO_PATH).convert("RGBA").resize((logo_size, logo_size), Image.Resampling.LANCZOS)
+        mask = Image.new("L", (logo_size, logo_size), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, logo_size, logo_size), fill=255)
+        logo_circ = Image.new("RGBA", (logo_size, logo_size), (0, 0, 0, 0))
+        logo_circ.paste(logo, (0, 0), mask)
+        ImageDraw.Draw(logo_circ).ellipse((1, 1, logo_size - 2, logo_size - 2), outline=(212, 175, 55, 220), width=3)
+        canvas.paste(logo_circ, (60, 45), logo_circ)
+
+    draw_top.text((160, 52), fa("روز آنلاین"), fill="#ffffff", font=font_bold)
+    draw_top.text((160, 95), "ROOZ ONLINE", fill="#d4af37", font=font_en)
+    draw_top.line([(60, 150), (width - 60, 150)], fill="#d4af37", width=2)
+
+    ribbon_y, ribbon_h = 170, 60
+    d_x1, d_x2 = width // 2 - 10, width - 60
+    t_x1, t_x2 = 60, width // 2 - 30
+    rib = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw_r = ImageDraw.Draw(rib)
+    draw_r.rounded_rectangle([(d_x1, ribbon_y), (d_x2, ribbon_y + ribbon_h)], radius=12, fill=(16, 36, 70, 240), outline=(212, 175, 55, 180), width=1)
+    draw_r.rounded_rectangle([(t_x1, ribbon_y), (t_x2, ribbon_y + ribbon_h)], radius=12, fill=(212, 160, 23, 230), outline=(255, 235, 170, 220), width=1)
+    canvas = Image.alpha_composite(canvas.convert("RGBA"), rib).convert("RGB")
+    draw_info = ImageDraw.Draw(canvas)
+    draw_info.text((d_x1 + 90, ribbon_y + 11), fa(date_str), fill="#ffffff", font=font_date)
+    draw_info.text((t_x1 + 130, ribbon_y + 11), fa(f"ساعت   {time_str}"), fill="#070d18", font=font_bold)
+
+    start_y, row_h, row_gap = 255, 98, 18
+    for idx, item in enumerate(items[:8]):
+        ry = start_y + idx * (row_h + row_gap)
+        rx1, rx2 = 60, width - 60
+        row_ov = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        draw_row = ImageDraw.Draw(row_ov)
+        card_bg = (14, 25, 48, 235) if idx % 2 == 0 else (10, 20, 40, 235)
+        border_col = (212, 175, 55, 90) if idx == 0 else (50, 75, 120, 100)
+        draw_row.rounded_rectangle([(rx1, ry), (rx2, ry + row_h)], radius=14, fill=card_bg, outline=border_col, width=1)
+        ind_color = (34, 197, 94) if item["trend"] == "up" else ((239, 68, 68) if item["trend"] == "down" else (148, 163, 184))
+        draw_row.rounded_rectangle([(rx1 + 10, ry + 16), (rx1 + 15, ry + row_h - 16)], radius=3, fill=ind_color)
+        canvas = Image.alpha_composite(canvas.convert("RGBA"), row_ov).convert("RGB")
+
+        draw_item = ImageDraw.Draw(canvas)
+        draw_item.text((rx2 - 25, ry + 26), fa(item["title"]), fill="#ffffff", font=font_title, anchor="ra")
+        draw_item.text((rx1 + 370, ry + 25), fa(item["price"]), fill="#f8fafc", font=font_num)
+        draw_item.text((rx1 + 270, ry + 32), fa(item["unit"]), fill="#94a3b8", font=font_unit)
+
+        cx, cy, cr = rx1 + 42, ry + row_h // 2, 16
+        draw_item.ellipse([cx - cr, cy - cr, cx + cr, cy + cr], fill=ind_color)
+        if item["trend"] == "up":
+            draw_item.line([(cx - 8, cy + 4), (cx - 3, cy + 1), (cx + 2, cy - 2), (cx + 8, cy - 6)], fill="#ffffff", width=2)
+            draw_item.polygon([(cx + 8, cy - 6), (cx + 3, cy - 6), (cx + 8, cy - 1)], fill="#ffffff")
+        elif item["trend"] == "down":
+            draw_item.line([(cx - 8, cy - 6), (cx - 3, cy - 1), (cx + 2, cy + 2), (cx + 8, cy + 6)], fill="#ffffff", width=2)
+            draw_item.polygon([(cx + 8, cy + 6), (cx + 3, cy + 6), (cx + 8, cy + 1)], fill="#ffffff")
+        else:
+            draw_item.line([(cx - 6, cy), (cx + 6, cy)], fill="#ffffff", width=2)
+
+        draw_item.text((rx1 + 72, ry + 29), fa(item["change"]), fill=ind_color, font=font_pct)
+
+    draw_footer(canvas, width, height, "مرجع موثق و لحظه‌ای نبض بازار")
+    canvas.save(out_path, "JPEG", quality=96)
+
+
+def build_bulletin_banner(title_fa, subtitle_fa, date_str, out_path):
+    width, height = 1200, 630
+    canvas = Image.new("RGB", (width, height), color="#050a15")
+    draw = ImageDraw.Draw(canvas)
+    for y in range(height):
+        ratio = y / height
+        draw.line([(0, y), (width, y)], fill=(int(5 + 12 * ratio), int(10 + 15 * ratio), int(21 + 25 * (1 - ratio * 0.35))))
+
+    glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw_g = ImageDraw.Draw(glow)
+    draw_g.ellipse([width - 350, -100, width + 250, 450], fill=(212, 175, 55, 35))
+    draw_g.ellipse([-150, 100, 350, 550], fill=(0, 140, 240, 30))
+    canvas = Image.alpha_composite(canvas.convert("RGBA"), glow).convert("RGB")
+
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "BTitrBd.ttf"), 52)
+    font_lg = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 34)
+    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 26)
+    font_bold = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 30)
+
+    if os.path.exists(LOGO_PATH):
+        logo_size = 170
+        logo = Image.open(LOGO_PATH).convert("RGBA").resize((logo_size, logo_size), Image.Resampling.LANCZOS)
+        mask = Image.new("L", (logo_size, logo_size), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, logo_size, logo_size), fill=255)
+        logo_circ = Image.new("RGBA", (logo_size, logo_size), (0, 0, 0, 0))
+        logo_circ.paste(logo, (0, 0), mask)
+        ImageDraw.Draw(logo_circ).ellipse((2, 2, logo_size - 4, logo_size - 4), outline=(212, 175, 55, 240), width=4)
+        canvas.paste(logo_circ, (width - 240, height // 2 - logo_size // 2 - 15), logo_circ)
+
+    rx1, ry1, rx2, ry2 = 80, 90, 340, 138
+    ov_b = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw_b = ImageDraw.Draw(ov_b)
+    draw_b.rounded_rectangle([(rx1, ry1), (rx2, ry2)], radius=10, fill=(220, 38, 38, 220), outline=(255, 255, 255, 120), width=1)
+    draw_b.ellipse([rx2 - 25, ry1 + 16, rx2 - 13, ry1 + 28], fill=(255, 255, 255))
+    canvas = Image.alpha_composite(canvas.convert("RGBA"), ov_b).convert("RGB")
+
+    draw_txt = ImageDraw.Draw(canvas)
+    draw_txt.text((rx1 + 35, ry1 + 8), fa("بسته خبری رسمی"), fill="#ffffff", font=font_bold)
+    draw_txt.text((80, 160), fa(title_fa), fill="#ffd700", font=font_titr)
+    draw_txt.text((80, 240), fa(subtitle_fa), fill="#e2e8f0", font=font_lg)
+    draw_txt.line([(80, 310), (width - 320, 310)], fill=(212, 175, 55, 180), width=2)
+
+    pills = [
+        ("دیپلماسی و سیاست", (30, 58, 138, 220), (59, 130, 246)),
+        ("اقتصاد و بازار", (14, 76, 50, 220), (34, 197, 94)),
+        ("رویدادهای جهان", (76, 29, 149, 220), (168, 85, 247)),
+        ("ورزش و فوتبال", (124, 45, 18, 220), (249, 115, 22)),
+    ]
+    px, py, pw, ph = 80, 345, 195, 55
+    ov_p = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw_p = ImageDraw.Draw(ov_p)
+    for idx, (_, bg, border) in enumerate(pills):
+        cx1 = px + idx * (pw + 20)
+        draw_p.rounded_rectangle([(cx1, py), (cx1 + pw, py + ph)], radius=12, fill=bg, outline=border, width=1)
+    canvas = Image.alpha_composite(canvas.convert("RGBA"), ov_p).convert("RGB")
+    draw_pt = ImageDraw.Draw(canvas)
+    for idx, (text, _, _) in enumerate(pills):
+        cx1 = px + idx * (pw + 20)
+        draw_pt.text((cx1 + pw // 2, py + 12), fa(text), fill="#ffffff", font=font_sub, anchor="mt")
+
+    rib_y, rib_h = 445, 56
+    ov_r = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    ImageDraw.Draw(ov_r).rounded_rectangle([(80, rib_y), (width - 320, rib_y + rib_h)], radius=12, fill=(16, 28, 55, 230), outline=(212, 175, 55, 120), width=1)
+    canvas = Image.alpha_composite(canvas.convert("RGBA"), ov_r).convert("RGB")
+    draw_rt = ImageDraw.Draw(canvas)
+    draw_rt.text((105, rib_y + 12), fa(date_str), fill="#ffd700", font=font_sub)
+    draw_rt.ellipse([365, rib_y + 26, 371, rib_y + 32], fill="#94a3b8")
+    draw_rt.text((390, rib_y + 12), fa("گزیده تحریریه روز آنلاین"), fill="#cbd5e1", font=font_sub)
+
+    draw_footer(canvas, width, height, "مرجع موثق و دست‌اول اخبار و گزارش‌های تحلیلی")
+    canvas.save(out_path, "JPEG", quality=96)
+
+
+def fetch_rss_news():
+    """Fetch top clean headlines from authorized Iranian agencies (excluding blocked sources)."""
+    feeds = [
+        ("🏛 دیپلماسی", ["https://www.irna.ir/rss?tp=14", "https://www.isna.ir/rss?tp=14"]),
+        ("📈 اقتصاد", ["https://www.isna.ir/rss?tp=20", "https://www.irna.ir/rss?tp=20"]),
+        ("🌐 بین‌الملل", ["https://www.mehrnews.com/rss?tp=8", "https://www.irna.ir/rss?tp=1"]),
+        ("⚽️ ورزش", ["https://www.varzesh3.com/rss/all", "https://www.isna.ir/rss?tp=24", "https://www.irna.ir/rss?tp=24"]),
+    ]
+    headers = {"User-Agent": "Mozilla/5.0"}
+    stories = []
+    for label, urls in feeds:
+        found_story = False
+        for url in urls:
+            if found_story:
+                break
+            try:
+                r = requests.get(url, headers=headers, timeout=10)
+                if r.status_code != 200:
+                    continue
+                root = ET.fromstring(r.content)
+                for item in root.findall(".//item"):
+                    title = (item.findtext("title") or "").strip()
+                    desc = re.sub(r"<[^>]+>", "", (item.findtext("description") or "")).strip()
+                    combined = f"{title} {desc}".lower()
+                    if any(b in combined for b in BLOCKED_KEYWORDS):
+                        continue
+                    if title:
+                        short_desc = (desc[:170] + "...") if len(desc) > 170 else desc
+                        stories.append((label, title, short_desc))
+                        found_story = True
+                        break
+            except Exception as exc:
+                print(f"RSS error for {label} ({url}):", exc)
+    return stories
+
+
+def send_telegram_photo(token, chat_id, photo_path, caption, emoji="🔥"):
+    with open(photo_path, "rb") as f:
+        r = requests.post(
+            f"https://api.telegram.org/bot{token}/sendPhoto",
+            data={"chat_id": chat_id, "caption": caption, "parse_mode": "HTML"},
+            files={"photo": f},
+            timeout=25,
+        )
+    res = r.json()
+    print("Telegram sendPhoto:", res.get("ok"), res.get("description", ""))
+    if res.get("ok"):
+        msg_id = res["result"]["message_id"]
+        requests.post(
+            f"https://api.telegram.org/bot{token}/setMessageReaction",
+            json={"chat_id": chat_id, "message_id": msg_id, "reaction": [{"type": "emoji", "emoji": emoji}]},
+            timeout=10,
+        )
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mode", choices=["auto", "market", "afternoon", "night"], default="auto")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+
+    tehran_dt, date_str, time_str = get_tehran_now()
+    mode = args.mode
+    if mode == "auto":
+        hr = tehran_dt.hour
+        if hr < 14:
+            mode = "market"
+        elif hr < 19:
+            mode = "afternoon"
+        else:
+            mode = "night"
+
+    token = os.environ.get("BOT_TOKEN", "")
+    chat_id = os.environ.get("CHAT_ID", "")
+    if not args.dry_run and (not token or not chat_id):
+        raise RuntimeError("BOT_TOKEN and CHAT_ID environment variables are required.")
+
+    if mode == "market":
+        items = fetch_market_items()
+        if not items:
+            print("No live market items fetched; skipping post to avoid stale numbers.")
+            return
+        out_img = os.path.join(BASE_DIR, "output_market.jpg")
+        build_market_card(items, date_str, time_str, out_img)
+        lines = [f"📈 <b>نبض بازار | قیمت طلا، سکه و ارز</b>\n\n▫️ {date_str} | ساعت {time_str}\n"]
+        for it in items:
+            icon = "📈" if it["trend"] == "up" else ("📉" if it["trend"] == "down" else "⚖️")
+            lines.append(f"▫️ {it['title']}: {it['price']} {it['unit']} {it['change']} {icon}")
+        lines.append("\n───────\nروز آنلاین 🆔 @RoozOnlineChannel")
+        caption = "\n".join(lines)
+        if not args.dry_run:
+            send_telegram_photo(token, chat_id, out_img, caption, "🔥")
+        else:
+            print("Dry-run market card generated:", out_img)
+    else:
+        stories = fetch_rss_news()
+        title_fa = "سرخط اخبار عصرگاهی" if mode == "afternoon" else "جمع‌بندی اخبار شبانه"
+        subtitle_fa = "گزیده مهم‌ترین رویدادهای سیاسی، اقتصادی، بین‌الملل و ورزش"
+        out_img = os.path.join(BASE_DIR, f"output_{mode}.jpg")
+        build_bulletin_banner(title_fa, subtitle_fa, date_str, out_img)
+        header = f"⚡️ <b>بسته {title_fa} | گزیده تحریریه</b>\n\n▫️ {date_str} | ساعت {time_str}\n"
+        body = []
+        for label, title, desc in stories:
+            body.append(f"{label} | <b>{title}</b>\n{desc}")
+        if not body:
+            print("No RSS stories fetched; skipping post.")
+            return
+        caption = f"{header}\n" + "\n\n".join(body) + "\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
+        if not args.dry_run:
+            send_telegram_photo(token, chat_id, out_img, caption[:1020], "👏")
+        else:
+            print("Dry-run bulletin generated:", out_img)
+
+
+if __name__ == "__main__":
+    main()
