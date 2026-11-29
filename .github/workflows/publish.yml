@@ -2,11 +2,13 @@ name: Rooz Online Auto Publisher
 
 on:
   schedule:
-    # 11:00 Tehran (07:30 UTC)
+    # 07:30 Tehran (04:00 UTC) - Morning Calendar & Prayer Times
+    - cron: '0 4 * * *'
+    # 11:00 Tehran (07:30 UTC) - Market Pulse
     - cron: '30 7 * * *'
-    # 17:00 Tehran (13:30 UTC)
+    # 17:00 Tehran (13:30 UTC) - Afternoon News
     - cron: '30 13 * * *'
-    # 21:00 Tehran (17:30 UTC)
+    # 21:00 Tehran (17:30 UTC) - Night Wrap-Up
     - cron: '30 17 * * *'
   workflow_dispatch:
     inputs:
@@ -17,6 +19,7 @@ on:
         type: choice
         options:
           - auto
+          - morning
           - market
           - afternoon
           - night
