@@ -434,6 +434,35 @@ def fetch_morning_data():
     return gregorian_str, hijri_str, timings
 
 
+def fetch_tehran_weather():
+    """Fetch Tehran min/max temp and precipitation from Open-Meteo (runs cleanly on GitHub Actions)."""
+    try:
+        r = requests.get(
+            "https://api.open-meteo.com/v1/forecast?latitude=35.6892&longitude=51.3890"
+            "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weathercode"
+            "&timezone=Asia%2FTehran&forecast_days=1",
+            timeout=8,
+        )
+        if r.status_code == 200:
+            d = r.json().get("daily", {})
+            tmax = round(d["temperature_2m_max"][0])
+            tmin = round(d["temperature_2m_min"][0])
+            precip = float(d["precipitation_sum"][0])
+            wcode = int(d["weathercode"][0])
+            if wcode in (71, 73, 75, 77, 85, 86):
+                cond = "برفی ❄️"
+            elif wcode in (51, 53, 55, 61, 63, 65, 80, 81, 82, 95, 96, 99):
+                cond = "بارانی 🌧"
+            elif wcode in (1, 2, 3, 45, 48):
+                cond = "نیمه‌ابری تا ابری ⛅️"
+            else:
+                cond = "صاف تا آفتابی ☀️"
+            return {"tmin": tmin, "tmax": tmax, "precip": precip, "cond": cond}
+    except Exception as exc:
+        print("Weather fetch error:", exc)
+    return None
+
+
 def build_morning_card(date_str, hijri_str, gregorian_str, timings, out_path):
     width, height = 1200, 740
     canvas = Image.new("RGB", (width, height), color="#060c18")
@@ -599,18 +628,35 @@ BREAKING_KEYWORDS = [
     "فوری",
     "تعطیل",
     "تعطیلی",
-    "هشدار",
     "زلزله",
-    "تصویب",
-    "ابلاغ",
     "یارانه",
     "بنزین",
     "مدارس",
     "آلودگی هوا",
-    "آتش‌بس",
-    "حمله",
-    "شهادت",
-    "درگذشت",
+    "ابلاغ شد",
+    "تصویب شد",
+    "استیضاح",
+    "توافق",
+    "هواشناسی",
+    "سامانه بارشی",
+    "برف",
+    "کاهش دما",
+    "هشدار نارنجی",
+    "هشدار قرمز",
+]
+
+BREAKING_EXCLUDE_TOPICS = [
+    "غزه",
+    "نتانیاهو",
+    "اسرائیل",
+    "صهیونیست",
+    "ترامپ",
+    "بایدن",
+    "اوکراین",
+    "روسیه",
+    "حزب‌الله",
+    "یمن",
+    "سوریه",
 ]
 
 
@@ -678,14 +724,15 @@ def build_breaking_banner(category_fa: str, headline_fa: str, date_str: str, out
 
 
 def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str, dry_run: bool):
-    """Watch authorized RSS feeds, deduplicate with seen_news.json, and post breaking items."""
+    """Watch authorized Iranian political/economic/social RSS feeds with multi-source/strict urgency filter."""
     seen_path = os.path.join(BASE_DIR, "seen_news.json")
     feeds = [
-        ("دیپلماسی و سیاست", ["https://www.irna.ir/rss?tp=14", "https://www.isna.ir/rss?tp=14"]),
-        ("اقتصاد و معیشت", ["https://www.isna.ir/rss?tp=20", "https://www.irna.ir/rss?tp=20"]),
-        ("اجتماعی و شهری", ["https://www.isna.ir/rss?tp=1", "https://www.mehrnews.com/rss?tp=4"]),
-        ("بین‌الملل", ["https://www.mehrnews.com/rss?tp=8", "https://www.irna.ir/rss?tp=1"]),
-        ("ورزش و فوتبال", ["https://www.isna.ir/rss?tp=24", "https://www.irna.ir/rss?tp=24"]),
+        ("دیپلماسی و سیاست", "irna", ["https://www.irna.ir/rss?tp=14", "https://www.irna.ir/rss?tp=5"]),
+        ("دیپلماسی و سیاست", "isna", ["https://www.isna.ir/rss?tp=14"]),
+        ("اقتصاد و معیشت", "isna", ["https://www.isna.ir/rss?tp=20"]),
+        ("اقتصاد و معیشت", "irna", ["https://www.irna.ir/rss?tp=20"]),
+        ("اجتماعی و شهری", "isna", ["https://www.isna.ir/rss?tp=1"]),
+        ("اجتماعی و شهری", "mehr", ["https://www.mehrnews.com/rss?tp=4"]),
     ]
     headers = {"User-Agent": "Mozilla/5.0"}
 
@@ -700,7 +747,7 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
 
     seen_set = set(seen_list)
     collected = []
-    for cat, urls in feeds:
+    for cat, agency, urls in feeds:
         for url in urls:
             try:
                 r = requests.get(url, headers=headers, timeout=10)
@@ -714,26 +761,42 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
                     combined = f"{title} {desc}".lower()
                     if any(b in combined for b in BLOCKED_KEYWORDS) or not title:
                         continue
-                    collected.append((cat, title, desc, link))
+                    collected.append((cat, agency, title, desc, link))
                 break
             except Exception as exc:
                 print(f"Breaking RSS error ({url}):", exc)
 
     if is_first_init:
-        init_seen = [c[3] for c in collected][-100:]
+        init_seen = [c[4] for c in collected][-100:]
         with open(seen_path, "w", encoding="utf-8") as f:
             json.dump({"seen": init_seen}, f, ensure_ascii=False, indent=2)
         print(f"Initialized seen_news.json with {len(init_seen)} items.")
         return
 
-    chosen = None
-    for cat, title, desc, link in collected:
-        if link not in seen_set and title not in seen_set:
-            if any(k in title for k in BREAKING_KEYWORDS):
-                chosen = (cat, title, desc, link)
-                break
+    def count_agency_corroboration(target_title: str, target_agency: str) -> int:
+        words = {w for w in re.findall(r"[\w‌]+", target_title) if len(w) >= 4}
+        other_agencies = set()
+        for _, ag, t, _, _ in collected:
+            if ag != target_agency:
+                t_words = {w for w in re.findall(r"[\w‌]+", t) if len(w) >= 4}
+                if len(words & t_words) >= 3:
+                    other_agencies.add(ag)
+        return len(other_agencies)
 
-    for _, title, _, link in collected:
+    chosen = None
+    for cat, agency, title, desc, link in collected:
+        if link in seen_set or title in seen_set:
+            continue
+        if any(ex in title for ex in BREAKING_EXCLUDE_TOPICS):
+            continue
+        has_urgent_kw = any(k in title for k in BREAKING_KEYWORDS)
+        is_explicit_fouri = "فوری" in title
+        corroborated = count_agency_corroboration(title, agency) >= 1
+        if is_explicit_fouri or (has_urgent_kw and corroborated):
+            chosen = (cat, title, desc, link)
+            break
+
+    for _, _, title, _, link in collected:
         if link not in seen_set:
             seen_list.append(link)
         if title not in seen_set:
@@ -1146,13 +1209,24 @@ def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: 
 
     if slot == "morning":
         gregorian_str, hijri_str, timings = fetch_morning_data()
+        weather = fetch_tehran_weather()
         out_img = os.path.join(BASE_DIR, "output_morning.jpg")
         build_morning_card(date_str, hijri_str, gregorian_str, timings, out_img)
+        weather_line = ""
+        if weather:
+            weather_line = (
+                f"\n🌡 <b>هوای تهران امروز:</b> {weather['cond']} | "
+                f"کمینه {to_fa_nums(weather['tmin'])}° / بیشینه {to_fa_nums(weather['tmax'])}°"
+            )
+            if weather["precip"] >= 1.0 or weather["tmin"] <= 2:
+                weather_line += " ⚠️ (احتمال بارش و کاهش دما)"
+            weather_line += "\n"
         caption = (
             f"☀️ <b>سلام صبح بخیر | تقویم روز و اوقات شرعی</b>\n\n"
             f"📅 {date_str}\n"
             f"🌙 {hijri_str or '—'}\n"
-            f"🌍 {gregorian_str}\n\n"
+            f"🌍 {gregorian_str}\n"
+            f"{weather_line}\n"
             f"🕌 <b>اوقات شرعی تهران:</b>\n"
             f"▫️ اذان صبح: {to_fa_nums(timings['Fajr'])} | طلوع: {to_fa_nums(timings['Sunrise'])}\n"
             f"▫️ اذان ظهر: {to_fa_nums(timings['Dhuhr'])} | غروب: {to_fa_nums(timings['Sunset'])}\n"
