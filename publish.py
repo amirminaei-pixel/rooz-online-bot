@@ -1112,6 +1112,120 @@ def run_admin_commands(token: str, chat_id: str, admin_chat_id: str, date_str: s
         json.dump({"offset": max_uid}, f, indent=2)
 
 
+def get_today_key(tehran_dt):
+    j_now = jdatetime.datetime.fromgregorian(datetime=tehran_dt.replace(tzinfo=None))
+    return f"{j_now.year:04d}/{j_now.month:02d}/{j_now.day:02d}"
+
+
+def load_daily_log(today_key: str):
+    log_path = os.path.join(BASE_DIR, "daily_posts_log.json")
+    if os.path.exists(log_path):
+        try:
+            with open(log_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if data.get("date") == today_key:
+                return set(data.get("posted", []))
+        except Exception:
+            pass
+    return set()
+
+
+def mark_daily_posted(today_key: str, slot: str):
+    log_path = os.path.join(BASE_DIR, "daily_posts_log.json")
+    posted = load_daily_log(today_key)
+    posted.add(slot)
+    with open(log_path, "w", encoding="utf-8") as f:
+        json.dump({"date": today_key, "posted": sorted(posted)}, f, ensure_ascii=False, indent=2)
+
+
+def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: str, time_str: str, dry_run: bool) -> bool:
+    """Publish one of the 4 scheduled slots (morning, market, afternoon, night) and record in daily_posts_log.json."""
+    if not dry_run and slot in load_daily_log(today_key):
+        print(f"Slot '{slot}' already posted today ({today_key}). Skipping duplicate.")
+        return False
+
+    if slot == "morning":
+        gregorian_str, hijri_str, timings = fetch_morning_data()
+        out_img = os.path.join(BASE_DIR, "output_morning.jpg")
+        build_morning_card(date_str, hijri_str, gregorian_str, timings, out_img)
+        caption = (
+            f"☀️ <b>سلام صبح بخیر | تقویم روز و اوقات شرعی</b>\n\n"
+            f"📅 {date_str}\n"
+            f"🌙 {hijri_str or '—'}\n"
+            f"🌍 {gregorian_str}\n\n"
+            f"🕌 <b>اوقات شرعی تهران:</b>\n"
+            f"▫️ اذان صبح: {to_fa_nums(timings['Fajr'])} | طلوع: {to_fa_nums(timings['Sunrise'])}\n"
+            f"▫️ اذان ظهر: {to_fa_nums(timings['Dhuhr'])} | غروب: {to_fa_nums(timings['Sunset'])}\n"
+            f"▫️ اذان مغرب: {to_fa_nums(timings['Maghrib'])} | نیمه‌شب: {to_fa_nums(timings['Midnight'])}\n\n"
+            f"───────\n"
+            f"روز آنلاین 🆔 @RoozOnlineChannel"
+        )
+        if not dry_run:
+            send_telegram_photo(token, chat_id, out_img, caption, "❤️")
+            mark_daily_posted(today_key, "morning")
+        else:
+            print("Dry-run morning card generated:", out_img)
+        return True
+
+    if slot == "market":
+        items = fetch_market_items()
+        if not items:
+            print("No live market items fetched; skipping post.")
+            return False
+        out_img = os.path.join(BASE_DIR, "output_market.jpg")
+        build_market_card(items, date_str, time_str, out_img)
+        lines = [f"📈 <b>نبض بازار | قیمت طلا، سکه و ارز</b>\n\n▫️ {date_str} | ساعت {time_str}\n"]
+        for it in items:
+            icon = "📈" if it["trend"] == "up" else ("📉" if it["trend"] == "down" else "⚖️")
+            lines.append(f"▫️ {it['title']}: {it['price']} {it['unit']} {it['change']} {icon}")
+        lines.append("\n───────\nروز آنلاین 🆔 @RoozOnlineChannel")
+        caption = "\n".join(lines)
+        if not dry_run:
+            send_telegram_photo(token, chat_id, out_img, caption, "🔥")
+            mark_daily_posted(today_key, "market")
+        else:
+            print("Dry-run market card generated:", out_img)
+        return True
+
+    if slot in ("afternoon", "night"):
+        stories = fetch_rss_news()
+        title_fa = "سرخط اخبار عصرگاهی" if slot == "afternoon" else "جمع‌بندی اخبار شبانه"
+        subtitle_fa = "گزیده مهم‌ترین رویدادهای سیاسی، اقتصادی، بین‌الملل و ورزش"
+        out_img = os.path.join(BASE_DIR, f"output_{slot}.jpg")
+        build_bulletin_banner(title_fa, subtitle_fa, date_str, out_img)
+        header = f"⚡️ <b>بسته {title_fa} | گزیده تحریریه</b>\n\n▫️ {date_str} | ساعت {time_str}\n"
+        body = [f"{label} | <b>{title}</b>\n{desc}" for label, title, desc in stories]
+        if not body:
+            print("No RSS stories fetched; skipping post.")
+            return False
+        caption = f"{header}\n" + "\n\n".join(body) + "\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
+        if not dry_run:
+            send_telegram_photo(token, chat_id, out_img, caption[:1020], "👏")
+            mark_daily_posted(today_key, slot)
+        else:
+            print(f"Dry-run {slot} generated:", out_img)
+        return True
+
+    return False
+
+
+def run_catchup(token: str, chat_id: str, tehran_dt, today_key: str, date_str: str, time_str: str, dry_run: bool):
+    """Catch up any missed scheduled slot for today (at most 1 per run)."""
+    posted = load_daily_log(today_key)
+    hr = tehran_dt.hour
+    schedule_gates = [
+        (7, "morning"),
+        (11, "market"),
+        (17, "afternoon"),
+        (21, "night"),
+    ]
+    for gate_hr, slot in schedule_gates:
+        if hr >= gate_hr and slot not in posted:
+            print(f"Catch-up triggered for missed slot: {slot}")
+            publish_slot(slot, token, chat_id, today_key, date_str, time_str, dry_run)
+            break
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=["auto", "morning", "market", "afternoon", "night", "alert", "breaking", "report", "poll", "weekly_chart", "commands"], default="auto")
@@ -1119,6 +1233,7 @@ def main():
     args = parser.parse_args()
 
     tehran_dt, date_str, time_str = get_tehran_now()
+    today_key = get_today_key(tehran_dt)
     mode = args.mode
     if mode == "auto":
         hr = tehran_dt.hour
@@ -1143,6 +1258,7 @@ def main():
     if mode == "breaking":
         admin_chat_id = os.environ.get("ADMIN_CHAT_ID", "")
         run_admin_commands(token, chat_id, admin_chat_id, date_str, time_str, args.dry_run)
+        run_catchup(token, chat_id, tehran_dt, today_key, date_str, time_str, args.dry_run)
         run_breaking_watcher(token, chat_id, date_str, time_str, args.dry_run)
         return
 
@@ -1154,9 +1270,7 @@ def main():
     if mode == "report":
         admin_chat_id = os.environ.get("ADMIN_CHAT_ID", "")
         run_daily_report(token, chat_id, admin_chat_id, date_str, time_str, args.dry_run)
-        utc_now = datetime.datetime.now(datetime.timezone.utc).astimezone(TEHRAN_TZ)
-        j_now = jdatetime.datetime.fromgregorian(datetime=utc_now.replace(tzinfo=None))
-        archive_market_snapshot(f"{j_now.year:04d}/{j_now.month:02d}/{j_now.day:02d}")
+        archive_market_snapshot(today_key)
         return
 
     if mode == "poll":
@@ -1167,61 +1281,8 @@ def main():
         run_weekly_chart(token, chat_id, date_str, args.dry_run)
         return
 
-    if mode == "morning":
-        gregorian_str, hijri_str, timings = fetch_morning_data()
-        out_img = os.path.join(BASE_DIR, "output_morning.jpg")
-        build_morning_card(date_str, hijri_str, gregorian_str, timings, out_img)
-        caption = (
-            f"☀️ <b>سلام صبح بخیر | تقویم روز و اوقات شرعی</b>\n\n"
-            f"📅 {date_str}\n"
-            f"🌙 {hijri_str or '—'}\n"
-            f"🌍 {gregorian_str}\n\n"
-            f"🕌 <b>اوقات شرعی تهران:</b>\n"
-            f"▫️ اذان صبح: {to_fa_nums(timings['Fajr'])} | طلوع: {to_fa_nums(timings['Sunrise'])}\n"
-            f"▫️ اذان ظهر: {to_fa_nums(timings['Dhuhr'])} | غروب: {to_fa_nums(timings['Sunset'])}\n"
-            f"▫️ اذان مغرب: {to_fa_nums(timings['Maghrib'])} | نیمه‌شب: {to_fa_nums(timings['Midnight'])}\n\n"
-            f"───────\n"
-            f"روز آنلاین 🆔 @RoozOnlineChannel"
-        )
-        if not args.dry_run:
-            send_telegram_photo(token, chat_id, out_img, caption, "❤️")
-        else:
-            print("Dry-run morning card generated:", out_img)
-    elif mode == "market":
-        items = fetch_market_items()
-        if not items:
-            print("No live market items fetched; skipping post to avoid stale numbers.")
-            return
-        out_img = os.path.join(BASE_DIR, "output_market.jpg")
-        build_market_card(items, date_str, time_str, out_img)
-        lines = [f"📈 <b>نبض بازار | قیمت طلا، سکه و ارز</b>\n\n▫️ {date_str} | ساعت {time_str}\n"]
-        for it in items:
-            icon = "📈" if it["trend"] == "up" else ("📉" if it["trend"] == "down" else "⚖️")
-            lines.append(f"▫️ {it['title']}: {it['price']} {it['unit']} {it['change']} {icon}")
-        lines.append("\n───────\nروز آنلاین 🆔 @RoozOnlineChannel")
-        caption = "\n".join(lines)
-        if not args.dry_run:
-            send_telegram_photo(token, chat_id, out_img, caption, "🔥")
-        else:
-            print("Dry-run market card generated:", out_img)
-    else:
-        stories = fetch_rss_news()
-        title_fa = "سرخط اخبار عصرگاهی" if mode == "afternoon" else "جمع‌بندی اخبار شبانه"
-        subtitle_fa = "گزیده مهم‌ترین رویدادهای سیاسی، اقتصادی، بین‌الملل و ورزش"
-        out_img = os.path.join(BASE_DIR, f"output_{mode}.jpg")
-        build_bulletin_banner(title_fa, subtitle_fa, date_str, out_img)
-        header = f"⚡️ <b>بسته {title_fa} | گزیده تحریریه</b>\n\n▫️ {date_str} | ساعت {time_str}\n"
-        body = []
-        for label, title, desc in stories:
-            body.append(f"{label} | <b>{title}</b>\n{desc}")
-        if not body:
-            print("No RSS stories fetched; skipping post.")
-            return
-        caption = f"{header}\n" + "\n\n".join(body) + "\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
-        if not args.dry_run:
-            send_telegram_photo(token, chat_id, out_img, caption[:1020], "👏")
-        else:
-            print("Dry-run bulletin generated:", out_img)
+    if mode in ("morning", "market", "afternoon", "night"):
+        publish_slot(mode, token, chat_id, today_key, date_str, time_str, args.dry_run)
 
 
 if __name__ == "__main__":
