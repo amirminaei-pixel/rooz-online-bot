@@ -3,6 +3,7 @@ on:
   schedule:
     - cron: '47 3 * * *'
     - cron: '17 7 * * *'
+    - cron: '17 9 * * *'
     - cron: '17 13 * * *'
     - cron: '17 17 * * *'
   workflow_dispatch:
@@ -16,6 +17,7 @@ on:
           - auto
           - morning
           - market
+          - midday
           - afternoon
           - night
 permissions:
