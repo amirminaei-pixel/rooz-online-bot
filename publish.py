@@ -643,17 +643,23 @@ BREAKING_KEYWORDS = [
     "کاهش دما",
     "هشدار نارنجی",
     "هشدار قرمز",
+    "موشک",
+    "شلیک",
+    "پدافند",
+    "سپاه",
+    "تنگه هرمز",
+    "رویارویی",
+    "رزمایش",
 ]
+
+BREAKING_PROTECT_TOPICS = ["ایران", "تهران", "موشک", "سپاه", "آمریکا", "تنگه هرمز", "پدافند"]
 
 BREAKING_EXCLUDE_TOPICS = [
     "غزه",
     "نتانیاهو",
-    "اسرائیل",
     "صهیونیست",
-    "ترامپ",
     "بایدن",
     "اوکراین",
-    "روسیه",
     "حزب‌الله",
     "یمن",
     "سوریه",
@@ -787,7 +793,8 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
     for cat, agency, title, desc, link in collected:
         if link in seen_set or title in seen_set:
             continue
-        if any(ex in title for ex in BREAKING_EXCLUDE_TOPICS):
+        is_protected = any(pr in title for pr in BREAKING_PROTECT_TOPICS)
+        if not is_protected and any(ex in title for ex in BREAKING_EXCLUDE_TOPICS):
             continue
         has_urgent_kw = any(k in title for k in BREAKING_KEYWORDS)
         is_explicit_fouri = "فوری" in title
@@ -1261,9 +1268,14 @@ def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: 
             print("Dry-run market card generated:", out_img)
         return True
 
-    if slot in ("afternoon", "night"):
+    if slot in ("midday", "afternoon", "night"):
         stories = fetch_rss_news()
-        title_fa = "سرخط اخبار عصرگاهی" if slot == "afternoon" else "جمع‌بندی اخبار شبانه"
+        titles_map = {
+            "midday": "سرخط اخبار نیمروزی",
+            "afternoon": "سرخط اخبار عصرگاهی",
+            "night": "جمع‌بندی اخبار شبانه",
+        }
+        title_fa = titles_map[slot]
         subtitle_fa = "گزیده مهم‌ترین رویدادهای سیاسی، اقتصادی، بین‌الملل و ورزش"
         out_img = os.path.join(BASE_DIR, f"output_{slot}.jpg")
         build_bulletin_banner(title_fa, subtitle_fa, date_str, out_img)
@@ -1290,6 +1302,7 @@ def run_catchup(token: str, chat_id: str, tehran_dt, today_key: str, date_str: s
     schedule_gates = [
         (7, "morning"),
         (11, "market"),
+        (13, "midday"),
         (17, "afternoon"),
         (21, "night"),
     ]
@@ -1302,7 +1315,7 @@ def run_catchup(token: str, chat_id: str, tehran_dt, today_key: str, date_str: s
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["auto", "morning", "market", "afternoon", "night", "alert", "breaking", "report", "poll", "weekly_chart", "commands"], default="auto")
+    parser.add_argument("--mode", choices=["auto", "morning", "market", "midday", "afternoon", "night", "alert", "breaking", "report", "poll", "weekly_chart", "commands"], default="auto")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -1313,8 +1326,10 @@ def main():
         hr = tehran_dt.hour
         if hr < 10:
             mode = "morning"
-        elif hr < 14:
+        elif hr < 12:
             mode = "market"
+        elif hr < 16:
+            mode = "midday"
         elif hr < 19:
             mode = "afternoon"
         else:
@@ -1355,7 +1370,7 @@ def main():
         run_weekly_chart(token, chat_id, date_str, args.dry_run)
         return
 
-    if mode in ("morning", "market", "afternoon", "night"):
+    if mode in ("morning", "market", "midday", "afternoon", "night"):
         publish_slot(mode, token, chat_id, today_key, date_str, time_str, args.dry_run)
 
 
