@@ -157,8 +157,8 @@ def fetch_market_items():
 def draw_footer(canvas, width, height, tagline_fa):
     draw_foot = ImageDraw.Draw(canvas)
     draw_foot.line([(60, height - 100), (width - 60, height - 100)], fill=(212, 175, 55, 120), width=1)
-    font_fa = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 26)
-    font_en = ImageFont.truetype(os.path.join(FONTS_DIR, "bahnschrift.ttf"), 24)
+    font_fa = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Medium.ttf"), 24)
+    font_en = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 22)
 
     txt1 = fa("روز آنلاین")
     txt2 = fa(tagline_fa)
@@ -196,14 +196,14 @@ def build_market_card(items, date_str, time_str, out_path):
     draw_g.ellipse([-120, 80, 360, 560], fill=(0, 140, 240, 30))
     canvas = Image.alpha_composite(canvas.convert("RGBA"), glow).convert("RGB")
 
-    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "BTitrBd.ttf"), 44)
-    font_num = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 36)
-    font_title = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 32)
-    font_bold = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 34)
-    font_unit = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 26)
-    font_date = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 30)
-    font_pct = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 26)
-    font_en = ImageFont.truetype(os.path.join(FONTS_DIR, "bahnschrift.ttf"), 22)
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 40)
+    font_num = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 34)
+    font_title = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Medium.ttf"), 30)
+    font_bold = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 32)
+    font_unit = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 24)
+    font_date = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Medium.ttf"), 28)
+    font_pct = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 24)
+    font_en = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 20)
 
     draw_top = ImageDraw.Draw(canvas)
     draw_top.text((width - 440, 52), fa("نرخ طلا، سکه و دلار"), fill="#ffd700", font=font_titr)
@@ -286,10 +286,10 @@ def build_bulletin_banner(title_fa, subtitle_fa, date_str, out_path):
     draw_g.ellipse([-150, 100, 350, 550], fill=(0, 140, 240, 30))
     canvas = Image.alpha_composite(canvas.convert("RGBA"), glow).convert("RGB")
 
-    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "BTitrBd.ttf"), 52)
-    font_lg = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 34)
-    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 26)
-    font_bold = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 30)
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 48)
+    font_lg = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 32)
+    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 24)
+    font_bold = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 28)
 
     if os.path.exists(LOGO_PATH):
         logo_size = 170
@@ -317,19 +317,20 @@ def build_bulletin_banner(title_fa, subtitle_fa, date_str, out_path):
     pills = [
         ("دیپلماسی و سیاست", (30, 58, 138, 220), (59, 130, 246)),
         ("اقتصاد و بازار", (14, 76, 50, 220), (34, 197, 94)),
+        ("فناوری و هوش مصنوعی", (15, 82, 102, 220), (6, 182, 212)),
         ("رویدادهای جهان", (76, 29, 149, 220), (168, 85, 247)),
         ("ورزش و فوتبال", (124, 45, 18, 220), (249, 115, 22)),
     ]
-    px, py, pw, ph = 80, 345, 195, 55
+    px, py, pw, ph = 80, 345, 162, 55
     ov_p = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw_p = ImageDraw.Draw(ov_p)
     for idx, (_, bg, border) in enumerate(pills):
-        cx1 = px + idx * (pw + 20)
+        cx1 = px + idx * (pw + 15)
         draw_p.rounded_rectangle([(cx1, py), (cx1 + pw, py + ph)], radius=12, fill=bg, outline=border, width=1)
     canvas = Image.alpha_composite(canvas.convert("RGBA"), ov_p).convert("RGB")
     draw_pt = ImageDraw.Draw(canvas)
     for idx, (text, _, _) in enumerate(pills):
-        cx1 = px + idx * (pw + 20)
+        cx1 = px + idx * (pw + 15)
         draw_pt.text((cx1 + pw // 2, py + 12), fa(text), fill="#ffffff", font=font_sub, anchor="mt")
 
     rib_y, rib_h = 445, 56
@@ -345,40 +346,499 @@ def build_bulletin_banner(title_fa, subtitle_fa, date_str, out_path):
     canvas.save(out_path, "JPEG", quality=96)
 
 
+SPORTS_LEAK_KEYWORDS = [
+    "کشتی",
+    "فوتبال",
+    "فوتبالی",
+    "والیبال",
+    "بسکتبال",
+    "تکواندو",
+    "کاراته",
+    "شناگر",
+    "اسنوکر",
+    "تنیس",
+    "هندبال",
+    "وزنه‌برداری",
+    "شطرنج",
+    "ووشو",
+    "جودو",
+    "ژیمناستیک",
+    "دوومیدانی",
+    "المپیک",
+    "پاراالمپیک",
+    "لیگ برتر",
+    "لیگ قهرمانان",
+    "لیگ نخبگان",
+    "لیگ دسته",
+    "جام جهانی",
+    "جام حذفی",
+    "جام ملت‌ها",
+    "تیم ملی",
+    "فدراسیون فوتبال",
+    "باشگاه فوتبال",
+    "پرسپولیس",
+    "استقلال",
+    "تراکتور",
+    "سپاهان",
+    "دربی",
+    "ورزشگاه",
+    "استادیوم",
+    "سرمربی",
+    "مربی تیم",
+    "بازیکن فوتبال",
+    "لژیونر",
+    "نقل و انتقالات",
+    "دروازه‌بان",
+    "پنالتی",
+    "آفساید",
+    "کارت قرمز",
+    "کارت زرد",
+    "قضاوت داور",
+    "داور مسابقه",
+    "داور دیدار",
+    "داور بازی",
+    "داور وسط",
+    "داور چهارم",
+    "داور ویدیویی",
+    "کمک‌داور",
+    "کمیته داوران",
+    "کارشناس داوری",
+    "اشتباه داوری",
+    "داوری فوتبال",
+    "سوت داور",
+    "داوران",
+    "کمیته انضباطی",
+    "کمیته استیناف",
+    "فوتسال",
+    "پاراگلایدینگ",
+    "چمپیونشیپ",
+    "یوونتوس",
+    "فابرگاس",
+    "رونالدو",
+    "مسی",
+    "رئال مادرید",
+    "بارسلونا",
+    "النصر",
+    "الهلال",
+    "منچستر",
+    "لیورپول",
+    "بایرن",
+    "آرسنال",
+    "چلسی",
+    "فیفا",
+    "ای‌اف‌سی",
+    "یوفا",
+    "مدال",
+    "مسابقات جهانی",
+    "قهرمانی",
+]
+
+HOT_TREND_KEYWORDS = [
+    "فوری",
+    "مهم",
+    "ترامپ",
+    "پزشکیان",
+    "عراقچی",
+    "قالیباف",
+    "لاریجانی",
+    "مذاکره",
+    "مذاکرات",
+    "تحریم",
+    "هسته‌ای",
+    "برجام",
+    "اسنپ‌بک",
+    "دلار",
+    "طلا",
+    "سکه",
+    "تورم",
+    "بورس",
+    "بنزین",
+    "یارانه",
+    "حقوق",
+    "وام",
+    "مسکن",
+    "خودرو",
+    "بانک مرکزی",
+    "تعطیل",
+    "غیرحضوری",
+    "مدارس",
+    "آلودگی",
+    "ترافیک",
+    "برق",
+    "گاز",
+    "انفجار",
+    "حمله",
+    "موشک",
+    "سپاه",
+    "تنگه هرمز",
+    "آمریکا",
+    "اسرائیل",
+    "اروپا",
+    "چین",
+    "روسیه",
+    "تیم ملی",
+    "پرسپولیس",
+    "استقلال",
+    "تراکتور",
+    "جام جهانی",
+    "دربی",
+    "رونالدو",
+    "مسی",
+    "هوش مصنوعی",
+    "چت‌جی‌پی‌تی",
+    "اوپن‌ای‌آی",
+    "گوگل",
+    "اپل",
+    "انویدیا",
+    "مایکروسافت",
+    "مدل زبانی",
+    "امنیت سایبری",
+    "بدافزار",
+    "تراشه",
+    "استارتاپ",
+    "های‌تک",
+    "رباتیک",
+]
+
+LOW_PRIORITY_NOISE = [
+    "تجلیل از",
+    "یادواره",
+    "رونمایی از کتاب",
+    "مخزن",
+    "نهال",
+    "پژوهشکده",
+    "همایش استانی",
+    "تودیع و معارفه",
+]
+
+MEDIA_DEPENDENT_KEYWORDS = [
+    "تماشا کنید",
+    "ببینید",
+    "بشنوید",
+    "ویدیو/",
+    "ویدئو/",
+    "فیلم/",
+    "صوت/",
+    "+ فیلم",
+    "+ ویدیو",
+    "+ ویدئو",
+    "+ صدا",
+    "+ عکس",
+    "گزارش تصویری",
+    "بسته تصویری",
+    "اینفوگرافیک",
+]
+
+INCIDENT_KEYWORDS = [
+    "حادثه",
+    "حوادث",
+    "آتش‌سوزی",
+    "آتش‌نشانی",
+    "تصادف",
+    "انفجار",
+    "سقوط",
+    "زلزله",
+    "سیل",
+    "مصدوم",
+    "جان‌باخت",
+    "پلیس",
+    "فراجا",
+    "اینترپل",
+    "دستگیر",
+    "بازداشت",
+    "قتل",
+    "سرقت",
+    "غرق",
+    "دود",
+    "اورژانس",
+    "امداد",
+    "هشدار",
+]
+
+FA_STOPWORDS = {
+    "برای", "اینکه", "است", "باشد", "خواهد", "کرده", "می‌شود", "نمی‌شود",
+    "درباره", "ایران", "تهران", "کشور", "امروز", "گفت", "شدند", "کردند",
+}
+
+
+def _extract_meaningful_words(text: str) -> set:
+    words = {w for w in re.findall(r"[\w‌]+", text) if len(w) >= 4}
+    return words - FA_STOPWORDS
+
+
 def fetch_rss_news():
-    """Fetch top clean headlines from authorized Iranian agencies (excluding blocked sources)."""
+    """Fetch top hot & trending headlines from authorized Iranian agencies (excluding blocked sources)."""
     feeds = [
-        ("🏛 دیپلماسی", ["https://www.irna.ir/rss?tp=14", "https://www.isna.ir/rss?tp=14"]),
-        ("📈 اقتصاد", ["https://www.isna.ir/rss?tp=20", "https://www.irna.ir/rss?tp=20"]),
-        ("🌐 بین‌الملل", ["https://www.mehrnews.com/rss?tp=8", "https://www.irna.ir/rss?tp=1"]),
-        ("⚽️ ورزش", ["https://www.varzesh3.com/rss/all", "https://www.isna.ir/rss?tp=24", "https://www.irna.ir/rss?tp=24"]),
+        (
+            "🏛 دیپلماسی",
+            [
+                ("irna", "https://www.irna.ir/rss?tp=5"),
+                ("isna", "https://www.isna.ir/rss?tp=14"),
+                ("mehr", "https://www.mehrnews.com/rss?tp=7"),
+            ],
+        ),
+        (
+            "📈 اقتصاد",
+            [
+                ("ecoiran", "https://ecoiran.com/fa/feeds/"),
+                ("donya_e_eqtesad", "https://donya-e-eqtesad.com/fa/feeds/"),
+                ("tejaratnews", "https://tejaratnews.com/feed"),
+                ("eghtesadnews", "https://www.eghtesadnews.com/fa/feeds/?p=c25f0d9e"),
+                ("isna", "https://www.isna.ir/rss?tp=34"),
+                ("irna", "https://www.irna.ir/rss?tp=20"),
+                ("mehr", "https://www.mehrnews.com/rss?tp=25"),
+            ],
+        ),
+        (
+            "🔬 فناوری و هوش مصنوعی",
+            [
+                ("digiato_ai", "https://digiato.com/topic/tech/artificial-intelligence/feed"),
+                ("zoomit", "https://www.zoomit.ir/feed/"),
+                ("digiato", "https://digiato.com/feed"),
+                ("mehr", "https://www.mehrnews.com/rss?tp=5"),
+                ("isna", "https://www.isna.ir/rss?tp=5"),
+            ],
+        ),
+        (
+            "🌐 بین‌الملل",
+            [
+                ("mehr", "https://www.mehrnews.com/rss?tp=8"),
+                ("irna", "https://www.irna.ir/rss?tp=1"),
+            ],
+        ),
+        (
+            "🚨 حوادث",
+            [
+                ("entekhab", "https://www.entekhab.ir/fa/rss/allnews"),
+                ("mehr", "https://www.mehrnews.com/rss?tp=6"),
+                ("irna", "https://www.irna.ir/rss?tp=32"),
+                ("isna", "https://www.isna.ir/rss?tp=9"),
+                ("khabaronline", "https://www.khabaronline.ir/rss"),
+                ("asriran", "https://www.asriran.com/fa/rss/allnews"),
+            ],
+        ),
+        (
+            "⚽️ ورزش",
+            [
+                ("tarafdari", "https://www.tarafdari.com/rss.xml"),
+                ("isna", "https://www.isna.ir/rss?tp=24"),
+                ("irna", "https://www.irna.ir/rss?tp=14"),
+                ("mehr", "https://www.mehrnews.com/rss?tp=9"),
+                ("varzesh3", "https://www.varzesh3.com/rss/all"),
+            ],
+        ),
     ]
     headers = {"User-Agent": "Mozilla/5.0"}
-    stories = []
-    for label, urls in feeds:
-        found_story = False
-        for url in urls:
-            if found_story:
-                break
+
+    # First pass: collect top items from all agencies per category (plus general hot feed for cross-agency corroboration)
+    all_global_items = []
+    cat_candidates = {}
+    for label, sources in feeds:
+        cat_candidates[label] = []
+        for agency, url in sources:
             try:
                 r = requests.get(url, headers=headers, timeout=10)
                 if r.status_code != 200:
                     continue
                 root = ET.fromstring(r.content)
-                for item in root.findall(".//item"):
+                for idx, item in enumerate(root.findall(".//item")[:12]):
                     title = (item.findtext("title") or "").strip()
                     desc = re.sub(r"<[^>]+>", "", (item.findtext("description") or "")).strip()
                     combined = f"{title} {desc}".lower()
-                    if any(b in combined for b in BLOCKED_KEYWORDS):
+                    if not title or any(b in combined for b in BLOCKED_KEYWORDS):
                         continue
-                    if title:
-                        short_desc = (desc[:170] + "...") if len(desc) > 170 else desc
-                        stories.append((label, title, short_desc))
-                        found_story = True
-                        break
+                    # Guard against sports news leaking into non-sports categories
+                    if label != "⚽️ ورزش" and any(sk in combined for sk in SPORTS_LEAK_KEYWORDS):
+                        continue
+                    # Guard against video/audio/gallery headlines that have no link/media in text bulletins
+                    if any(mk in title for mk in MEDIA_DEPENDENT_KEYWORDS):
+                        continue
+                    words = _extract_meaningful_words(title)
+                    entry = {
+                        "agency": agency,
+                        "title": title,
+                        "desc": desc,
+                        "words": words,
+                        "pos": idx,
+                    }
+                    cat_candidates[label].append(entry)
+                    all_global_items.append(entry)
             except Exception as exc:
                 print(f"RSS error for {label} ({url}):", exc)
+
+    # Also fetch top general feeds for cross-agency hot/trending corroboration
+    trending_reference_feeds = [
+        ("khabaronline", "https://www.khabaronline.ir/rss"),
+        ("asriran", "https://www.asriran.com/fa/rss/allnews"),
+        ("entekhab", "https://www.entekhab.ir/fa/rss/allnews"),
+        ("tabnak", "https://www.tabnak.ir/fa/rss/allnews"),
+        ("hamshahri", "https://www.hamshahrionline.ir/rss"),
+        ("fararu", "https://fararu.com/fa/rss/allnews"),
+    ]
+    for agency, url in trending_reference_feeds:
+        try:
+            r = requests.get(url, headers=headers, timeout=8)
+            if r.status_code != 200:
+                continue
+            root = ET.fromstring(r.content)
+            for idx, item in enumerate(root.findall(".//item")[:15]):
+                title = (item.findtext("title") or "").strip()
+                desc = re.sub(r"<[^>]+>", "", (item.findtext("description") or "")).strip()
+                combined = f"{title} {desc}".lower()
+                if not title or any(b in combined for b in BLOCKED_KEYWORDS):
+                    continue
+                all_global_items.append({
+                    "agency": agency,
+                    "title": title,
+                    "desc": desc,
+                    "words": _extract_meaningful_words(title),
+                    "pos": idx,
+                })
+        except Exception as exc:
+            print(f"Trending reference RSS error ({url}):", exc)
+
+    # Second pass: score each candidate by cross-agency trending corroboration + hot keywords + recency
+    stories = []
+    used_titles = set()
+    for label, _ in feeds:
+        candidates = cat_candidates.get(label, [])
+        best_entry = None
+        best_score = -10**9
+        for cand in candidates:
+            if cand["title"] in used_titles:
+                continue
+            # Count how many OTHER agencies are covering the same topic
+            corroborating_agencies = set()
+            for other in all_global_items:
+                if other["agency"] != cand["agency"]:
+                    if len(cand["words"] & other["words"]) >= 3:
+                        corroborating_agencies.add(other["agency"])
+
+            hot_hits = sum(1 for kw in HOT_TREND_KEYWORDS if kw in cand["title"])
+            incident_hits = (
+                sum(1 for ik in INCIDENT_KEYWORDS if ik in cand["title"] or ik in cand["desc"])
+                if label == "🚨 حوادث"
+                else 0
+            )
+            noise_hits = sum(1 for nw in LOW_PRIORITY_NOISE if nw in cand["title"])
+            recency_bonus = max(0, 12 - cand["pos"]) * 0.5
+
+            score = (
+                len(corroborating_agencies) * 10.0
+                + hot_hits * 4.0
+                + incident_hits * 6.0
+                + recency_bonus
+                - noise_hits * 6.0
+            )
+            if score > best_score:
+                best_score = score
+                best_entry = cand
+
+        if best_entry:
+            used_titles.add(best_entry["title"])
+            desc = best_entry["desc"]
+            short_desc = (desc[:170] + "...") if len(desc) > 170 else desc
+            stories.append((label, best_entry["title"], short_desc))
+
     return stories
+
+
+def build_visual_magazine(stories, date_str: str, time_str: str, out_path: str):
+    """Build a vertical editorial visual magazine (مجله تصویری روز آنلاین) from top trending stories."""
+    width, height = 1200, 1710
+    canvas = Image.new("RGB", (width, height), color="#070a14")
+    draw = ImageDraw.Draw(canvas)
+    for y in range(height):
+        ratio = y / height
+        draw.line(
+            [(0, y), (width, y)],
+            fill=(int(8 + 10 * ratio), int(12 + 16 * ratio), int(24 + 22 * (1 - ratio))),
+        )
+
+    glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw_g = ImageDraw.Draw(glow)
+    draw_g.ellipse([-140, -100, 520, 460], fill=(212, 175, 55, 38))
+    draw_g.ellipse([width - 440, 350, width + 180, 960], fill=(6, 182, 212, 30))
+    draw_g.ellipse([-100, height - 520, 480, height + 100], fill=(59, 130, 246, 26))
+    canvas = Image.alpha_composite(canvas.convert("RGBA"), glow).convert("RGB")
+
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 46)
+    font_card_title = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 28)
+    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 23)
+    font_desc = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 21)
+    font_badge = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 22)
+
+    # Masthead logo
+    if os.path.exists(LOGO_PATH):
+        logo_size = 116
+        logo = Image.open(LOGO_PATH).convert("RGBA").resize((logo_size, logo_size), Image.Resampling.LANCZOS)
+        mask = Image.new("L", (logo_size, logo_size), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, logo_size, logo_size), fill=255)
+        logo_circ = Image.new("RGBA", (logo_size, logo_size), (0, 0, 0, 0))
+        logo_circ.paste(logo, (0, 0), mask)
+        ImageDraw.Draw(logo_circ).ellipse((2, 2, logo_size - 4, logo_size - 4), outline=(212, 175, 55, 240), width=3)
+        canvas.paste(logo_circ, (70, 55), logo_circ)
+
+    draw_m = ImageDraw.Draw(canvas)
+    draw_m.text((width - 70, 58), fa("مجله تصویری روز آنلاین"), fill="#ffd700", font=font_titr, anchor="ra")
+    draw_m.text((width - 70, 128), fa(f"شماره ویژه خبرهای داغ و ترند - {date_str}، ساعت {time_str}"), fill="#cbd5e1", font=font_sub, anchor="ra")
+    draw_m.line([(70, 190), (width - 70, 190)], fill=(212, 175, 55, 190), width=2)
+
+    cat_styles = {
+        "دیپلماسی": ("دیپلماسی و سیاست", (30, 58, 138, 235), (59, 130, 246)),
+        "اقتصاد": ("اقتصاد و بازار", (14, 76, 50, 235), (34, 197, 94)),
+        "فناوری": ("فناوری و هوش مصنوعی", (15, 82, 102, 235), (6, 182, 212)),
+        "بین‌الملل": ("رویدادهای جهان", (76, 29, 149, 235), (168, 85, 247)),
+        "حوادث": ("حوادث و هشدار", (127, 29, 29, 235), (239, 68, 68)),
+        "ورزش": ("ورزش و فوتبال", (124, 45, 18, 235), (249, 115, 22)),
+    }
+
+    card_x1, card_x2 = 70, width - 70
+    card_y = 220
+    card_h = 212
+    card_gap = 20
+
+    for idx, (label, title, desc) in enumerate(stories[:6]):
+        cy1 = card_y + idx * (card_h + card_gap)
+        cy2 = cy1 + card_h
+
+        pill_text, pill_bg, pill_border = ("خبر روز", (30, 41, 59, 235), (148, 163, 184))
+        for k, v in cat_styles.items():
+            if k in label:
+                pill_text, pill_bg, pill_border = v
+                break
+
+        ov_c = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        d_c = ImageDraw.Draw(ov_c)
+        d_c.rounded_rectangle(
+            [(card_x1, cy1), (card_x2, cy2)],
+            radius=18,
+            fill=(15, 23, 42, 215),
+            outline=(212, 175, 55, 95),
+            width=1,
+        )
+        # Category pill on top-right
+        pw, ph = 250, 40
+        px2, px1 = card_x2 - 24, card_x2 - 24 - pw
+        py1, py2 = cy1 + 18, cy1 + 18 + ph
+        d_c.rounded_rectangle([(px1, py1), (px2, py2)], radius=10, fill=pill_bg, outline=pill_border, width=1)
+        canvas = Image.alpha_composite(canvas.convert("RGBA"), ov_c).convert("RGB")
+
+        d_t = ImageDraw.Draw(canvas)
+        d_t.text(((px1 + px2) // 2, py1 + 7), fa(pill_text), fill="#ffffff", font=font_badge, anchor="mt")
+        d_t.text((card_x1 + 28, py1 + 8), fa(f"۰{to_fa_nums(idx + 1)}"), fill="#ffd700", font=font_badge)
+
+        title_lines = wrap_fa_lines(title, max_chars=54)
+        for l_idx, ln in enumerate(title_lines):
+            d_t.text((card_x2 - 26, cy1 + 72 + l_idx * 42), fa(ln), fill="#f8fafc", font=font_card_title, anchor="ra")
+
+        clean_desc = (desc or "").replace("\n", " ").strip()
+        if clean_desc:
+            desc_short = (clean_desc[:95] + "...") if len(clean_desc) > 95 else clean_desc
+            d_t.text((card_x2 - 26, cy1 + 162), fa(desc_short), fill="#94a3b8", font=font_desc, anchor="ra")
+
+    draw_footer(canvas, width, height, "مجله تصویری روز آنلاین - گزیده داغ‌ترین اخبار ایران و جهان")
+    canvas.save(out_path, "JPEG", quality=96)
 
 
 def send_telegram_photo(token, chat_id, photo_path, caption, emoji="🔥"):
@@ -477,11 +937,11 @@ def build_morning_card(date_str, hijri_str, gregorian_str, timings, out_path):
     draw_g.ellipse([-140, 120, 340, 560], fill=(14, 165, 233, 30))
     canvas = Image.alpha_composite(canvas.convert("RGBA"), glow).convert("RGB")
 
-    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "BTitrBd.ttf"), 50)
-    font_lg = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 34)
-    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 26)
-    font_bold = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 30)
-    font_en = ImageFont.truetype(os.path.join(FONTS_DIR, "bahnschrift.ttf"), 26)
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 46)
+    font_lg = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 32)
+    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 24)
+    font_bold = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 28)
+    font_en = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 24)
 
     if os.path.exists(LOGO_PATH):
         logo_size = 110
@@ -695,9 +1155,9 @@ def build_breaking_banner(category_fa: str, headline_fa: str, date_str: str, out
     draw_g.ellipse([width - 350, 80, width + 220, 560], fill=(212, 175, 55, 35))
     canvas = Image.alpha_composite(canvas.convert("RGBA"), glow).convert("RGB")
 
-    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "BTitrBd.ttf"), 46)
-    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 27)
-    font_bold = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 32)
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 42)
+    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 25)
+    font_bold = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 30)
 
     if os.path.exists(LOGO_PATH):
         logo_size = 150
@@ -733,12 +1193,19 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
     """Watch authorized Iranian political/economic/social RSS feeds with multi-source/strict urgency filter."""
     seen_path = os.path.join(BASE_DIR, "seen_news.json")
     feeds = [
-        ("دیپلماسی و سیاست", "irna", ["https://www.irna.ir/rss?tp=14", "https://www.irna.ir/rss?tp=5"]),
+        ("دیپلماسی و سیاست", "irna", ["https://www.irna.ir/rss?tp=5"]),
         ("دیپلماسی و سیاست", "isna", ["https://www.isna.ir/rss?tp=14"]),
-        ("اقتصاد و معیشت", "isna", ["https://www.isna.ir/rss?tp=20"]),
+        ("دیپلماسی و سیاست", "mehr", ["https://www.mehrnews.com/rss?tp=7"]),
+        ("اقتصاد و معیشت", "isna", ["https://www.isna.ir/rss?tp=34"]),
         ("اقتصاد و معیشت", "irna", ["https://www.irna.ir/rss?tp=20"]),
-        ("اجتماعی و شهری", "isna", ["https://www.isna.ir/rss?tp=1"]),
-        ("اجتماعی و شهری", "mehr", ["https://www.mehrnews.com/rss?tp=4"]),
+        ("اقتصاد و معیشت", "ecoiran", ["https://ecoiran.com/fa/feeds/"]),
+        ("اقتصاد و معیشت", "tejaratnews", ["https://tejaratnews.com/feed"]),
+        ("فناوری و هوش مصنوعی", "digiato", ["https://digiato.com/topic/tech/artificial-intelligence/feed"]),
+        ("فناوری و هوش مصنوعی", "zoomit", ["https://www.zoomit.ir/feed/"]),
+        ("اجتماعی و شهری", "isna", ["https://www.isna.ir/rss?tp=9"]),
+        ("اجتماعی و شهری", "entekhab", ["https://www.entekhab.ir/fa/rss/allnews"]),
+        ("اجتماعی و شهری", "khabaronline", ["https://www.khabaronline.ir/rss"]),
+        ("اجتماعی و شهری", "asriran", ["https://www.asriran.com/fa/rss/allnews"]),
     ]
     headers = {"User-Agent": "Mozilla/5.0"}
 
@@ -792,6 +1259,8 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
     chosen = None
     for cat, agency, title, desc, link in collected:
         if link in seen_set or title in seen_set:
+            continue
+        if any(sk in f"{title} {desc}".lower() for sk in SPORTS_LEAK_KEYWORDS):
             continue
         is_protected = any(pr in title for pr in BREAKING_PROTECT_TOPICS)
         if not is_protected and any(ex in title for ex in BREAKING_EXCLUDE_TOPICS):
@@ -1002,12 +1471,12 @@ def build_weekly_chart_card(rows, start_date: str, end_date: str, out_path: str)
     draw_g.ellipse([-120, 80, 360, 560], fill=(0, 140, 240, 30))
     canvas = Image.alpha_composite(canvas.convert("RGBA"), glow).convert("RGB")
 
-    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "BTitrBd.ttf"), 42)
-    font_num = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 32)
-    font_title = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 30)
-    font_bold = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 32)
-    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "BYekan.ttf"), 24)
-    font_en = ImageFont.truetype(os.path.join(FONTS_DIR, "bahnschrift.ttf"), 22)
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 38)
+    font_num = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 30)
+    font_title = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Medium.ttf"), 28)
+    font_bold = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 30)
+    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 22)
+    font_en = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 20)
 
     draw_top = ImageDraw.Draw(canvas)
     draw_top.text((width - 60, 52), fa("کارنامه هفتگی طلا، سکه و دلار"), fill="#ffd700", font=font_titr, anchor="ra")
@@ -1268,6 +1737,25 @@ def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: 
             print("Dry-run market card generated:", out_img)
         return True
 
+    if slot == "magazine":
+        stories = fetch_rss_news()
+        if not stories:
+            print("No RSS stories fetched for visual magazine; skipping post.")
+            return False
+        out_img = os.path.join(BASE_DIR, "output_magazine.jpg")
+        build_visual_magazine(stories, date_str, time_str, out_img)
+        lines = [f"📰 <b>مجله تصویری روز آنلاین | گزیده داغ‌ترین رویدادها</b>\n\n▫️ {date_str} | ساعت {time_str}\n"]
+        for label, title, _ in stories:
+            lines.append(f"{label} | {title}")
+        lines.append("\n───────\nروز آنلاین 🆔 @RoozOnlineChannel")
+        caption = "\n".join(lines)
+        if not dry_run:
+            send_telegram_photo(token, chat_id, out_img, caption[:1020], "🔥")
+            mark_daily_posted(today_key, "magazine")
+        else:
+            print("Dry-run visual magazine generated:", out_img)
+        return True
+
     if slot in ("midday", "afternoon", "night"):
         stories = fetch_rss_news()
         titles_map = {
@@ -1276,11 +1764,11 @@ def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: 
             "night": "جمع‌بندی اخبار شبانه",
         }
         title_fa = titles_map[slot]
-        subtitle_fa = "گزیده مهم‌ترین رویدادهای سیاسی، اقتصادی، بین‌الملل و ورزش"
+        subtitle_fa = "گزیده مهم‌ترین رویدادهای سیاسی، اقتصادی، فناوری، جهان و ورزش"
         out_img = os.path.join(BASE_DIR, f"output_{slot}.jpg")
         build_bulletin_banner(title_fa, subtitle_fa, date_str, out_img)
         header = f"⚡️ <b>بسته {title_fa} | گزیده تحریریه</b>\n\n▫️ {date_str} | ساعت {time_str}\n"
-        body = [f"{label} | <b>{title}</b>\n{desc}" for label, title, desc in stories]
+        body = [f"{label} | <b>{title}</b>\n{desc[:110] + '...' if len(desc) > 110 else desc}" for label, title, desc in stories]
         if not body:
             print("No RSS stories fetched; skipping post.")
             return False
@@ -1315,7 +1803,7 @@ def run_catchup(token: str, chat_id: str, tehran_dt, today_key: str, date_str: s
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["auto", "morning", "market", "midday", "afternoon", "night", "alert", "breaking", "report", "poll", "weekly_chart", "commands"], default="auto")
+    parser.add_argument("--mode", choices=["auto", "morning", "market", "midday", "afternoon", "night", "magazine", "alert", "breaking", "report", "poll", "weekly_chart", "commands"], default="auto")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -1370,7 +1858,7 @@ def main():
         run_weekly_chart(token, chat_id, date_str, args.dry_run)
         return
 
-    if mode in ("morning", "market", "midday", "afternoon", "night"):
+    if mode in ("morning", "market", "midday", "afternoon", "night", "magazine"):
         publish_slot(mode, token, chat_id, today_key, date_str, time_str, args.dry_run)
 
 

@@ -1,25 +1,42 @@
 name: Rooz Online Breaking News Watcher
+
 on:
   schedule:
+    # Runs at :13 and :43 every hour (off-peak, offset from price-alert)
     - cron: '13,43 * * * *'
   workflow_dispatch:
+
 permissions:
   contents: write
+
 jobs:
   breaking-news:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install -r requirements.txt
-      - env:
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run Breaking News Watcher & Admin Commands
+        env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
           ADMIN_CHAT_ID: ${{ secrets.ADMIN_CHAT_ID }}
-        run: python publish.py --mode breaking
-      - run: |
+        run: |
+          python publish.py --mode breaking
+
+      - name: Save state files if updated
+        run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add seen_news.json bot_offset.json daily_posts_log.json 2>/dev/null || true
