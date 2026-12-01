@@ -407,6 +407,12 @@ SPORTS_LEAK_KEYWORDS = [
     "داوری فوتبال",
     "سوت داور",
     "داوران",
+    "داوری",
+    "داور ",
+    "به عنوان داور",
+    "به‌عنوان داور",
+    "کاپ آسیا",
+    "جام ملت‌های آسیا",
     "کمیته انضباطی",
     "کمیته استیناف",
     "فوتسال",
@@ -839,6 +845,19 @@ def build_visual_magazine(stories, date_str: str, time_str: str, out_path: str):
 
     draw_footer(canvas, width, height, "مجله تصویری روز آنلاین - گزیده داغ‌ترین اخبار ایران و جهان")
     canvas.save(out_path, "JPEG", quality=96)
+
+
+def safe_caption(caption: str, max_len: int = 1020) -> str:
+    """Truncate caption body if needed while preserving the channel footer."""
+    if len(caption) <= max_len:
+        return caption
+    footer_marker = "\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
+    if footer_marker in caption:
+        body = caption.split(footer_marker, 1)[0]
+        avail = max_len - len(footer_marker) - 3
+        if avail > 0:
+            return body[:avail].rstrip() + "..." + footer_marker
+    return caption[:max_len]
 
 
 def send_telegram_photo(token, chat_id, photo_path, caption, emoji="🔥"):
@@ -1298,7 +1317,7 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
         f"روز آنلاین 🆔 @RoozOnlineChannel"
     )
     if not dry_run:
-        send_telegram_photo(token, chat_id, out_img, caption[:1020], "🔥")
+        send_telegram_photo(token, chat_id, out_img, safe_caption(caption), "🔥")
     else:
         print("Dry-run breaking news matched:", title)
 
@@ -1750,7 +1769,7 @@ def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: 
         lines.append("\n───────\nروز آنلاین 🆔 @RoozOnlineChannel")
         caption = "\n".join(lines)
         if not dry_run:
-            send_telegram_photo(token, chat_id, out_img, caption[:1020], "🔥")
+            send_telegram_photo(token, chat_id, out_img, safe_caption(caption), "🔥")
             mark_daily_posted(today_key, "magazine")
         else:
             print("Dry-run visual magazine generated:", out_img)
@@ -1774,7 +1793,7 @@ def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: 
             return False
         caption = f"{header}\n" + "\n\n".join(body) + "\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
         if not dry_run:
-            send_telegram_photo(token, chat_id, out_img, caption[:1020], "👏")
+            send_telegram_photo(token, chat_id, out_img, safe_caption(caption), "👏")
             mark_daily_posted(today_key, slot)
         else:
             print(f"Dry-run {slot} generated:", out_img)
