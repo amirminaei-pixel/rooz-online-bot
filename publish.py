@@ -1820,8 +1820,16 @@ def run_catchup(token: str, chat_id: str, tehran_dt, today_key: str, date_str: s
             break
 
 
-def build_noon_pulse_card(market_items: list, headlines: list, date_str: str, time_str: str, out_path: str):
-    """Build 1200x675 editorial Noon Market & News Pulse card (Theme 1: Vazirmatn + Gold)."""
+def build_noon_pulse_card(
+    market_items: list,
+    headlines: list,
+    date_str: str,
+    time_str: str,
+    out_path: str,
+    badge_text: str = "●  نبض بازار و خبر نیمروز",
+    footer_note: str = "روز آنلاین  |  نبض لحظه‌ای بازار و خبر",
+):
+    """Build 1200x675 editorial Market & News Pulse card (Theme 1: Vazirmatn + Gold)."""
     W, H = 1200, 675
     accent = (245, 178, 36)
     img = Image.new("RGB", (W, H), (9, 13, 22))
@@ -1850,7 +1858,7 @@ def build_noon_pulse_card(market_items: list, headlines: list, date_str: str, ti
     draw.text((219, 60), fa(f"{date_str} | {time_str}"), font=f_pill, fill=(148, 163, 184), anchor="mm")
 
     draw.rounded_rectangle([W - 390, 36, W - 48, 84], radius=24, fill=(26, 35, 56), outline=accent, width=2)
-    draw.text((W - 219, 60), fa("●  نبض بازار و خبر نیمروز"), font=f_pill, fill=accent, anchor="mm")
+    draw.text((W - 219, 60), fa(badge_text), font=f_pill, fill=accent, anchor="mm")
 
     # Market 4-card row
     cards = market_items[:4]
@@ -1878,13 +1886,13 @@ def build_noon_pulse_card(market_items: list, headlines: list, date_str: str, ti
     # Glassmorphic footer
     draw.rounded_rectangle([48, 565, W - 48, 635], radius=18, fill=(17, 24, 39), outline=(42, 54, 80), width=2)
     draw.text((80, 600), "@RoozOnlineChannel", font=f_foot, fill=accent, anchor="lm")
-    draw.text((W - 80, 600), fa("روز آنلاین  |  نبض لحظه‌ای بازار و خبر"), font=f_foot, fill=(203, 213, 225), anchor="rm")
+    draw.text((W - 80, 600), fa(footer_note), font=f_foot, fill=(203, 213, 225), anchor="rm")
 
     img.save(out_path, quality=95)
     return out_path
 
 
-def run_noon_pulse(token: str, chat_id: str, date_str: str, time_str: str, dry_run: bool = False):
+def run_pulse(token: str, chat_id: str, date_str: str, time_str: str, dry_run: bool = False, morning: bool = False):
     market_items = fetch_market_items() or []
     news_by_cat = fetch_rss_news() or {}
     headlines = []
@@ -1898,20 +1906,33 @@ def run_noon_pulse(token: str, chat_id: str, date_str: str, time_str: str, dry_r
         if len(headlines) >= 3:
             break
 
-    out_img = os.path.join(BASE_DIR, "noon_pulse.jpg")
-    build_noon_pulse_card(market_items, headlines, date_str, time_str, out_img)
-    caption = (
-        f"⚡️ <b>نبض بازار و خبر نیمروز | {date_str}</b>\n\n"
-        + "\n".join(f"▫️ {h}" for h in headlines[:3])
-        + "\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
-    )
+    if morning:
+        out_img = os.path.join(BASE_DIR, "morning_pulse.jpg")
+        build_noon_pulse_card(
+            market_items, headlines, date_str, time_str, out_img,
+            badge_text="●  نبض صبحگاهی روز آنلاین",
+            footer_note="روز آنلاین  |  تیترهای صبح + رمزارز و نرخ بسته شدن دیروز",
+        )
+        caption = (
+            f"☀️ <b>نبض صبحگاهی | {date_str}</b>\n\n"
+            + "\n".join(f"▫️ {h}" for h in headlines[:3])
+            + "\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
+        )
+    else:
+        out_img = os.path.join(BASE_DIR, "noon_pulse.jpg")
+        build_noon_pulse_card(market_items, headlines, date_str, time_str, out_img)
+        caption = (
+            f"⚡️ <b>نبض بازار و خبر نیمروز | {date_str}</b>\n\n"
+            + "\n".join(f"▫️ {h}" for h in headlines[:3])
+            + "\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
+        )
     if not dry_run:
         send_telegram_photo(token, chat_id, out_img, safe_caption(caption), "🔥")
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["auto", "morning", "market", "midday", "afternoon", "night", "magazine", "alert", "breaking", "report", "poll", "weekly_chart", "commands", "noon_pulse"], default="auto")
+    parser.add_argument("--mode", choices=["auto", "morning", "market", "midday", "afternoon", "night", "magazine", "alert", "breaking", "report", "poll", "weekly_chart", "commands", "noon_pulse", "morning_pulse"], default="auto")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -1953,7 +1974,11 @@ def main():
         return
 
     if mode == "noon_pulse":
-        run_noon_pulse(token, chat_id, date_str, time_str, args.dry_run)
+        run_pulse(token, chat_id, date_str, time_str, args.dry_run, morning=False)
+        return
+
+    if mode == "morning_pulse":
+        run_pulse(token, chat_id, date_str, time_str, args.dry_run, morning=True)
         return
 
     if mode == "report":
