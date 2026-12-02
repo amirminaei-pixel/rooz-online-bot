@@ -1820,9 +1820,98 @@ def run_catchup(token: str, chat_id: str, tehran_dt, today_key: str, date_str: s
             break
 
 
+def build_noon_pulse_card(market_items: list, headlines: list, date_str: str, time_str: str, out_path: str):
+    """Build 1200x675 editorial Noon Market & News Pulse card (Theme 1: Vazirmatn + Gold)."""
+    W, H = 1200, 675
+    accent = (245, 178, 36)
+    img = Image.new("RGB", (W, H), (9, 13, 22))
+    draw = ImageDraw.Draw(img)
+    for x in range(30, W, 36):
+        for y in range(30, H, 36):
+            draw.point((x, y), fill=(28, 38, 60))
+
+    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    dg = ImageDraw.Draw(glow)
+    dg.ellipse([W - 350, -100, W + 250, 450], fill=(*accent, 38))
+    dg.ellipse([-150, 100, 350, 550], fill=(30, 64, 175, 42))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=90))
+    img = Image.alpha_composite(img.convert("RGBA"), glow).convert("RGB")
+    draw = ImageDraw.Draw(img)
+
+    f_pill = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 24)
+    f_title = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 40)
+    f_card_lbl = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Medium.ttf"), 22)
+    f_card_val = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 30)
+    f_news = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 24)
+    f_foot = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 24)
+
+    # Top header
+    draw.rounded_rectangle([48, 36, 390, 84], radius=24, fill=(22, 30, 48), outline=(51, 65, 85), width=1)
+    draw.text((219, 60), fa(f"{date_str} | {time_str}"), font=f_pill, fill=(148, 163, 184), anchor="mm")
+
+    draw.rounded_rectangle([W - 390, 36, W - 48, 84], radius=24, fill=(26, 35, 56), outline=accent, width=2)
+    draw.text((W - 219, 60), fa("●  نبض بازار و خبر نیمروز"), font=f_pill, fill=accent, anchor="mm")
+
+    # Market 4-card row
+    cards = market_items[:4]
+    cw = 256
+    gap = 26
+    start_x = 48
+    for i, item in enumerate(cards):
+        cx1 = start_x + i * (cw + gap)
+        cy1, cy2 = 114, 244
+        draw.rounded_rectangle([cx1, cy1, cx1 + cw, cy2], radius=20, fill=(18, 25, 40), outline=(42, 54, 80), width=2)
+        lbl = item.get("name", item.get("title", ""))[:18]
+        val = str(item.get("price", item.get("value", "—")))
+        draw.text((cx1 + cw - 18, cy1 + 26), fa(lbl), font=f_card_lbl, fill=(148, 163, 184), anchor="ra")
+        draw.text((cx1 + cw - 18, cy1 + 78), fa(val), font=f_card_val, fill=accent, anchor="ra")
+
+    # Top 3 headlines section
+    draw.rounded_rectangle([W - 60, 274, W - 48, 535], radius=6, fill=accent)
+    draw.text((W - 80, 274), fa("۳ تیتر مهم امروز"), font=f_title, fill=(248, 250, 252), anchor="ra")
+    y = 345
+    for h in headlines[:3]:
+        txt = h[:72] + ("..." if len(h) > 72 else "")
+        draw.text((W - 80, y), fa(f"•  {txt}"), font=f_news, fill=(226, 232, 240), anchor="ra")
+        y += 62
+
+    # Glassmorphic footer
+    draw.rounded_rectangle([48, 565, W - 48, 635], radius=18, fill=(17, 24, 39), outline=(42, 54, 80), width=2)
+    draw.text((80, 600), "@RoozOnlineChannel", font=f_foot, fill=accent, anchor="lm")
+    draw.text((W - 80, 600), fa("روز آنلاین  |  نبض لحظه‌ای بازار و خبر"), font=f_foot, fill=(203, 213, 225), anchor="rm")
+
+    img.save(out_path, quality=95)
+    return out_path
+
+
+def run_noon_pulse(token: str, chat_id: str, date_str: str, time_str: str, dry_run: bool = False):
+    market_items = fetch_market_items() or []
+    news_by_cat = fetch_rss_news() or {}
+    headlines = []
+    for items in news_by_cat.values():
+        for it in items:
+            t = it.get("title", "").strip()
+            if t and t not in headlines:
+                headlines.append(t)
+            if len(headlines) >= 3:
+                break
+        if len(headlines) >= 3:
+            break
+
+    out_img = os.path.join(BASE_DIR, "noon_pulse.jpg")
+    build_noon_pulse_card(market_items, headlines, date_str, time_str, out_img)
+    caption = (
+        f"⚡️ <b>نبض بازار و خبر نیمروز | {date_str}</b>\n\n"
+        + "\n".join(f"▫️ {h}" for h in headlines[:3])
+        + "\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
+    )
+    if not dry_run:
+        send_telegram_photo(token, chat_id, out_img, safe_caption(caption), "🔥")
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["auto", "morning", "market", "midday", "afternoon", "night", "magazine", "alert", "breaking", "report", "poll", "weekly_chart", "commands"], default="auto")
+    parser.add_argument("--mode", choices=["auto", "morning", "market", "midday", "afternoon", "night", "magazine", "alert", "breaking", "report", "poll", "weekly_chart", "commands", "noon_pulse"], default="auto")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -1861,6 +1950,10 @@ def main():
     if mode == "commands":
         admin_chat_id = os.environ.get("ADMIN_CHAT_ID", "")
         run_admin_commands(token, chat_id, admin_chat_id, date_str, time_str, args.dry_run)
+        return
+
+    if mode == "noon_pulse":
+        run_noon_pulse(token, chat_id, date_str, time_str, args.dry_run)
         return
 
     if mode == "report":
