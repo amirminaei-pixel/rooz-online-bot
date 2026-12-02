@@ -1162,16 +1162,17 @@ def wrap_fa_lines(text: str, max_chars: int = 38):
 
 def build_breaking_banner(category_fa: str, headline_fa: str, date_str: str, out_path: str):
     width, height = 1200, 630
-    canvas = Image.new("RGB", (width, height), color="#090712")
+    canvas = Image.new("RGB", (width, height), (9, 13, 22))
     draw = ImageDraw.Draw(canvas)
-    for y in range(height):
-        ratio = y / height
-        draw.line([(0, y), (width, y)], fill=(int(14 + 18 * (1 - ratio)), int(7 + 8 * ratio), int(18 + 20 * ratio)))
+    for x in range(30, width, 36):
+        for y in range(30, height, 36):
+            draw.point((x, y), fill=(28, 38, 60))
 
     glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw_g = ImageDraw.Draw(glow)
-    draw_g.ellipse([-120, -120, 420, 380], fill=(220, 38, 38, 55))
-    draw_g.ellipse([width - 350, 80, width + 220, 560], fill=(212, 175, 55, 35))
+    draw_g.ellipse([-120, -120, 420, 380], fill=(220, 38, 38, 48))
+    draw_g.ellipse([width - 350, 80, width + 220, 560], fill=(245, 178, 36, 38))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=90))
     canvas = Image.alpha_composite(canvas.convert("RGBA"), glow).convert("RGB")
 
     font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 42)
