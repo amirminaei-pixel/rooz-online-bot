@@ -1788,7 +1788,7 @@ def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: 
         out_img = os.path.join(BASE_DIR, f"output_{slot}.jpg")
         build_bulletin_banner(title_fa, subtitle_fa, date_str, out_img)
         header = f"⚡️ <b>بسته {title_fa} | گزیده تحریریه</b>\n\n▫️ {date_str} | ساعت {time_str}\n"
-        body = [f"{label} | <b>{title}</b>\n{desc[:110] + '...' if len(desc) > 110 else desc}" for label, title, desc in stories]
+        body = [f"{label} | <b>{title}</b>\n<blockquote>{desc[:110] + '...' if len(desc) > 110 else desc}</blockquote>" for label, title, desc in stories]
         if not body:
             print("No RSS stories fetched; skipping post.")
             return False
