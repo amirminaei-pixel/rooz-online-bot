@@ -860,11 +860,14 @@ def safe_caption(caption: str, max_len: int = 1020) -> str:
     return caption[:max_len]
 
 
-def send_telegram_photo(token, chat_id, photo_path, caption, emoji="🔥"):
+def send_telegram_photo(token, chat_id, photo_path, caption, emoji="🔥", reply_markup=None):
+    data = {"chat_id": chat_id, "caption": caption, "parse_mode": "HTML"}
+    if reply_markup:
+        data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False)
     with open(photo_path, "rb") as f:
         r = requests.post(
             f"https://api.telegram.org/bot{token}/sendPhoto",
-            data={"chat_id": chat_id, "caption": caption, "parse_mode": "HTML"},
+            data=data,
             files={"photo": f},
             timeout=25,
         )
@@ -1318,7 +1321,13 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
         f"روز آنلاین 🆔 @RoozOnlineChannel"
     )
     if not dry_run:
-        send_telegram_photo(token, chat_id, out_img, safe_caption(caption), "🔥")
+        inline_kb = {
+            "inline_keyboard": [[
+                {"text": "📊 مشاهده قیمت لحظه‌ای", "url": "https://t.me/RoozOnlineChannel"},
+                {"text": "⚡️ اخبار فوری", "url": "https://t.me/RoozOnlineChannel"},
+            ]]
+        }
+        send_telegram_photo(token, chat_id, out_img, safe_caption(caption), "🔥", reply_markup=inline_kb)
     else:
         print("Dry-run breaking news matched:", title)
 
@@ -1794,7 +1803,13 @@ def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: 
             return False
         caption = f"{header}\n" + "\n\n".join(body) + "\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
         if not dry_run:
-            send_telegram_photo(token, chat_id, out_img, safe_caption(caption), "👏")
+            inline_kb = {
+                "inline_keyboard": [[
+                    {"text": "📊 مشاهده قیمت لحظه‌ای", "url": "https://t.me/RoozOnlineChannel"},
+                    {"text": "🗳 نظرسنجی روز", "url": "https://t.me/RoozOnlineChannel"},
+                ]]
+            }
+            send_telegram_photo(token, chat_id, out_img, safe_caption(caption), "👏", reply_markup=inline_kb)
             mark_daily_posted(today_key, slot)
         else:
             print(f"Dry-run {slot} generated:", out_img)
@@ -1928,7 +1943,13 @@ def run_pulse(token: str, chat_id: str, date_str: str, time_str: str, dry_run: b
             + "\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
         )
     if not dry_run:
-        send_telegram_photo(token, chat_id, out_img, safe_caption(caption), "🔥")
+        inline_kb = {
+            "inline_keyboard": [[
+                {"text": "📊 مشاهده قیمت لحظه‌ای", "url": "https://t.me/RoozOnlineChannel"},
+                {"text": "⚡️ اخبار فوری", "url": "https://t.me/RoozOnlineChannel"},
+            ]]
+        }
+        send_telegram_photo(token, chat_id, out_img, safe_caption(caption), "🔥", reply_markup=inline_kb)
 
 
 def main():
