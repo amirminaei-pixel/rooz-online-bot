@@ -274,45 +274,45 @@ def build_market_card(items, date_str, time_str, out_path):
 
 def build_bulletin_banner(title_fa, subtitle_fa, date_str, out_path):
     width, height = 1200, 630
-    canvas = Image.new("RGB", (width, height), color="#050a15")
+    accent = (245, 178, 36)
+    canvas = Image.new("RGB", (width, height), (9, 13, 22))
     draw = ImageDraw.Draw(canvas)
-    for y in range(height):
-        ratio = y / height
-        draw.line([(0, y), (width, y)], fill=(int(5 + 12 * ratio), int(10 + 15 * ratio), int(21 + 25 * (1 - ratio * 0.35))))
+    for x in range(30, width, 36):
+        for y in range(30, height, 36):
+            draw.point((x, y), fill=(28, 38, 60))
 
     glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw_g = ImageDraw.Draw(glow)
-    draw_g.ellipse([width - 350, -100, width + 250, 450], fill=(212, 175, 55, 35))
-    draw_g.ellipse([-150, 100, 350, 550], fill=(0, 140, 240, 30))
+    draw_g.ellipse([width - 350, -100, width + 250, 450], fill=(*accent, 38))
+    draw_g.ellipse([-150, 100, 350, 550], fill=(30, 64, 175, 42))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=90))
     canvas = Image.alpha_composite(canvas.convert("RGBA"), glow).convert("RGB")
 
-    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 48)
-    font_lg = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 32)
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 50)
+    font_lg = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 30)
     font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 24)
-    font_bold = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 28)
+    font_bold = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 25)
 
     if os.path.exists(LOGO_PATH):
-        logo_size = 170
+        logo_size = 160
         logo = Image.open(LOGO_PATH).convert("RGBA").resize((logo_size, logo_size), Image.Resampling.LANCZOS)
         mask = Image.new("L", (logo_size, logo_size), 0)
         ImageDraw.Draw(mask).ellipse((0, 0, logo_size, logo_size), fill=255)
         logo_circ = Image.new("RGBA", (logo_size, logo_size), (0, 0, 0, 0))
         logo_circ.paste(logo, (0, 0), mask)
-        ImageDraw.Draw(logo_circ).ellipse((2, 2, logo_size - 4, logo_size - 4), outline=(212, 175, 55, 240), width=4)
-        canvas.paste(logo_circ, (width - 240, height // 2 - logo_size // 2 - 15), logo_circ)
-
-    rx1, ry1, rx2, ry2 = 80, 90, 340, 138
-    ov_b = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    draw_b = ImageDraw.Draw(ov_b)
-    draw_b.rounded_rectangle([(rx1, ry1), (rx2, ry2)], radius=10, fill=(220, 38, 38, 220), outline=(255, 255, 255, 120), width=1)
-    draw_b.ellipse([rx2 - 25, ry1 + 16, rx2 - 13, ry1 + 28], fill=(255, 255, 255))
-    canvas = Image.alpha_composite(canvas.convert("RGBA"), ov_b).convert("RGB")
+        ImageDraw.Draw(logo_circ).ellipse((2, 2, logo_size - 4, logo_size - 4), outline=(*accent, 230), width=3)
+        canvas.paste(logo_circ, (64, height // 2 - logo_size // 2 - 20), logo_circ)
 
     draw_txt = ImageDraw.Draw(canvas)
-    draw_txt.text((rx1 + 35, ry1 + 8), fa("بسته خبری رسمی"), fill="#ffffff", font=font_bold)
-    draw_txt.text((80, 160), fa(title_fa), fill="#ffd700", font=font_titr)
-    draw_txt.text((80, 240), fa(subtitle_fa), fill="#e2e8f0", font=font_lg)
-    draw_txt.line([(80, 310), (width - 320, 310)], fill=(212, 175, 55, 180), width=2)
+    # Top editorial pill on right
+    draw_txt.rounded_rectangle([width - 360, 44, width - 56, 92], radius=24, fill=(26, 35, 56), outline=accent, width=2)
+    draw_txt.text((width - 208, 68), fa("●  بسته خبری رسمی"), fill=accent, font=font_bold, anchor="mm")
+
+    # Vertical gold editorial accent bar on right of headline
+    draw_txt.rounded_rectangle([width - 68, 155, width - 56, 325], radius=6, fill=accent)
+    draw_txt.text((width - 92, 165), fa(title_fa), fill=(248, 250, 252), font=font_titr, anchor="ra")
+    draw_txt.text((width - 92, 255), fa(subtitle_fa), fill=(148, 163, 184), font=font_lg, anchor="ra")
+    draw_txt.line([(260, 355), (width - 56, 355)], fill=(42, 54, 80), width=2)
 
     pills = [
         ("دیپلماسی و سیاست", (30, 58, 138, 220), (59, 130, 246)),
