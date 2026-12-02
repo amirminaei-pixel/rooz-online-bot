@@ -1488,16 +1488,17 @@ def archive_market_snapshot(j_date_key: str):
 
 def build_weekly_chart_card(rows, start_date: str, end_date: str, out_path: str):
     width, height = 1100, 960
-    canvas = Image.new("RGB", (width, height), color="#070d18")
+    canvas = Image.new("RGB", (width, height), (9, 13, 22))
     draw = ImageDraw.Draw(canvas)
-    for y in range(height):
-        ratio = y / height
-        draw.line([(0, y), (width, y)], fill=(int(7 + 10 * ratio), int(12 + 15 * ratio), int(24 + 20 * (1 - ratio * 0.35))))
+    for x in range(30, width, 36):
+        for y in range(30, height, 36):
+            draw.point((x, y), fill=(28, 38, 60))
 
     glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw_g = ImageDraw.Draw(glow)
-    draw_g.ellipse([width - 320, -100, width + 250, 400], fill=(212, 175, 55, 35))
-    draw_g.ellipse([-120, 80, 360, 560], fill=(0, 140, 240, 30))
+    draw_g.ellipse([width - 320, -100, width + 250, 400], fill=(245, 178, 36, 38))
+    draw_g.ellipse([-120, 80, 360, 560], fill=(30, 64, 175, 42))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=90))
     canvas = Image.alpha_composite(canvas.convert("RGBA"), glow).convert("RGB")
 
     font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 38)
