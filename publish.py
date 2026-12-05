@@ -858,20 +858,25 @@ def build_visual_magazine(stories, date_str: str, time_str: str, out_path: str):
 
 
 def build_hourly_news_card(stories, title_fa: str, date_str: str, time_str: str, out_path: str):
-    """Build a domain-grouped editorial news card showing multiple headlines per category."""
+    """Build a domain-grouped editorial news card showing complete wrapped headlines per category."""
     grouped = []
     seen_labels = {}
     for label, title, _ in stories:
         if label not in seen_labels:
             seen_labels[label] = []
             grouped.append((label, seen_labels[label]))
-        seen_labels[label].append(title)
+        seen_labels[label].append(wrap_fa_lines(title, max_chars=74))
 
     width = 1200
     card_gap = 18
     header_h = 215
     footer_h = 95
-    cat_heights = [76 + max(1, len(items)) * 46 + 16 for _, items in grouped]
+    line_h = 34
+    item_gap = 12
+    cat_heights = []
+    for _, wrapped_items in grouped:
+        content_h = sum(len(wlines) * line_h + item_gap for wlines in wrapped_items)
+        cat_heights.append(74 + content_h + 10)
     height = header_h + sum(cat_heights) + max(0, len(grouped) - 1) * card_gap + footer_h
 
     canvas = Image.new("RGB", (width, height), color="#070a14")
@@ -951,11 +956,13 @@ def build_hourly_news_card(stories, title_fa: str, date_str: str, time_str: str,
         d_t.text(((px1 + px2) // 2, py1 + 7), fa(pill_text), fill="#ffffff", font=font_badge, anchor="mt")
         d_t.text((card_x1 + 28, py1 + 8), fa(f"{to_fa_nums(len(items))} خبر"), fill="#ffd700", font=font_badge)
 
-        for item_idx, headline in enumerate(items):
-            iy = cy1 + 74 + item_idx * 46
-            short_hl = (headline[:78] + "...") if len(headline) > 78 else headline
-            d_t.ellipse([card_x2 - 42, iy + 13, card_x2 - 32, iy + 23], fill="#ffd700")
-            d_t.text((card_x2 - 58, iy), fa(short_hl), fill="#f8fafc", font=font_item, anchor="ra")
+        iy = cy1 + 74
+        for wlines in items:
+            d_t.ellipse([card_x2 - 42, iy + 11, card_x2 - 32, iy + 21], fill="#ffd700")
+            for wline in wlines:
+                d_t.text((card_x2 - 58, iy), fa(wline), fill="#f8fafc", font=font_item, anchor="ra")
+                iy += line_h
+            iy += item_gap
 
         cy1 = cy2 + card_gap
 
@@ -963,38 +970,56 @@ def build_hourly_news_card(stories, title_fa: str, date_str: str, time_str: str,
     canvas.save(out_path, "JPEG", quality=96)
 
 
-def _format_grouped_news_caption(header: str, stories: list, max_len: int = 1020) -> str:
-    """Format multi-item per-category stories cleanly within Telegram's 1024-char caption limit."""
+def _format_full_grouped_news(header: str, stories: list, max_len: int = 4000) -> str:
+    """Format complete untruncated multi-item per-category stories with summaries (up to Telegram's 4096-char limit)."""
     footer = "\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
     grouped = []
     seen_labels = {}
-    for label, title, _ in stories:
+    for label, title, desc in stories:
         if label not in seen_labels:
             seen_labels[label] = []
             grouped.append((label, seen_labels[label]))
-        seen_labels[label].append(title)
+        seen_labels[label].append((title, desc))
 
-    for limit_chars in (75, 58, 45, 34):
-        blocks = []
-        for label, items in grouped:
-            lines = [f"<b>{label}</b>"]
-            for t in items:
-                clean = (t[:limit_chars] + "...") if len(t) > limit_chars else t
-                lines.append(f"▫️ {clean}")
-            blocks.append("\n".join(lines))
-        candidate = f"{header}\n\n" + "\n\n".join(blocks) + footer
-        if len(candidate) <= max_len:
-            return candidate
-
-    # Fallback: up to 2 items per category
     blocks = []
     for label, items in grouped:
         lines = [f"<b>{label}</b>"]
-        for t in items[:2]:
-            clean = (t[:42] + "...") if len(t) > 42 else t
-            lines.append(f"▫️ {clean}")
+        for title, desc in items:
+            clean_desc = (desc or "").replace("\n", " ").strip()
+            if clean_desc and clean_desc != title:
+                lines.append(f"▫️ <b>{title}</b>\n<blockquote>{clean_desc}</blockquote>")
+            else:
+                lines.append(f"▫️ <b>{title}</b>")
         blocks.append("\n".join(lines))
-    return safe_caption(f"{header}\n\n" + "\n\n".join(blocks) + footer, max_len=max_len)
+
+    full_text = f"{header}\n\n" + "\n\n".join(blocks) + footer
+    if len(full_text) <= max_len:
+        return full_text
+
+    # If with descriptions exceeds 4096 chars, send full untruncated headlines without descriptions
+    blocks_titles = []
+    for label, items in grouped:
+        lines = [f"<b>{label}</b>"]
+        for title, _ in items:
+            lines.append(f"▫️ {title}")
+        blocks_titles.append("\n".join(lines))
+    return safe_caption(f"{header}\n\n" + "\n\n".join(blocks_titles) + footer, max_len=max_len)
+
+
+def send_telegram_message(token: str, chat_id: str, text: str):
+    """Send an HTML text message (up to 4096 chars) to Telegram."""
+    r = requests.post(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        data={
+            "chat_id": chat_id,
+            "text": text,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": "true",
+        },
+        timeout=20,
+    )
+    print("Telegram sendMessage:", r.json().get("ok"))
+    return r.json()
 
 
 def safe_caption(caption: str, max_len: int = 1020) -> str:
@@ -1956,9 +1981,14 @@ def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: 
         out_img = os.path.join(BASE_DIR, f"output_{slot}.jpg")
         build_hourly_news_card(stories, title_fa, date_str, time_str, out_img)
         header = f"🗞 <b>{title_fa} | روز آنلاین</b>\n▫️ {date_str}"
-        caption = _format_grouped_news_caption(header, stories)
+        full_text = _format_full_grouped_news(header, stories)
         if not dry_run:
-            send_telegram_photo(token, chat_id, out_img, caption, "👏")
+            if len(full_text) <= 1020:
+                send_telegram_photo(token, chat_id, out_img, full_text, "👏")
+            else:
+                photo_cap = f"{header}\n\n📌 مشروح کامل خبرهای این ساعت در پیام بعدی 👇\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
+                send_telegram_photo(token, chat_id, out_img, photo_cap, "👏")
+                send_telegram_message(token, chat_id, full_text)
             mark_daily_posted(today_key, log_key)
             updated_seen = (seen_hourly + [t for _, t, _ in stories])[-150:]
             with open(seen_hourly_path, "w", encoding="utf-8") as f:
