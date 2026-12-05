@@ -7,8 +7,9 @@ import xml.etree.ElementTree as ET
 import arabic_reshaper
 import jdatetime
 import requests
+from io import BytesIO
 from bidi.algorithm import get_display
-from PIL import Image, ImageDraw, ImageFilter, ImageFont, features
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, features
 
 HAS_RAQM = features.check("raqm")
 
@@ -572,7 +573,72 @@ def _extract_meaningful_words(text: str) -> set:
     return words - FA_STOPWORDS
 
 
-def fetch_rss_news(per_category: int = 1, exclude_titles: set | None = None):
+def extract_rss_image_url(item) -> str:
+    """Extract candidate image URL from an RSS <item>."""
+    enc = item.find("enclosure")
+    if enc is not None:
+        url = (enc.attrib.get("url") or "").strip()
+        etype = (enc.attrib.get("type") or "").lower()
+        if url and ("image" in etype or url.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))):
+            return url
+    for tag in ("{*}content", "{*}thumbnail"):
+        for el in item.findall(tag):
+            url = (el.attrib.get("url") or "").strip()
+            if url:
+                return url
+    raw_desc = item.findtext("description") or ""
+    m = re.search(r'<img[^>]+src=["\']([^"\']+)["\']', raw_desc, re.IGNORECASE)
+    if m:
+        return m.group(1).strip()
+    return ""
+
+
+def fetch_story_image(img_url: str = "", article_url: str = "", min_width: int = 600, min_height: int = 340):
+    """Download and quality-validate a journalistic news photo (returns PIL.Image or None)."""
+    headers = {"User-Agent": "Mozilla/5.0"}
+    candidates = []
+    if img_url:
+        candidates.append(img_url)
+    if not candidates and article_url:
+        try:
+            r = requests.get(article_url, headers=headers, timeout=8)
+            if r.status_code == 200:
+                m = re.search(
+                    r'<meta[^>]+(?:property=["\']og:image["\']|name=["\']twitter:image["\'])[^>]+content=["\']([^"\']+)["\']',
+                    r.text,
+                    re.IGNORECASE,
+                )
+                if not m:
+                    m = re.search(
+                        r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property=["\']og:image["\']|name=["\']twitter:image["\'])',
+                        r.text,
+                        re.IGNORECASE,
+                    )
+                if m:
+                    candidates.append(m.group(1).strip())
+        except Exception:
+            pass
+
+    skip_tokens = ("logo", "avatar", "icon", "banner", "ads", "default", "placeholder", ".svg", ".gif")
+    for url in candidates:
+        low = url.lower()
+        if not low.startswith("http") or any(tok in low for tok in skip_tokens):
+            continue
+        try:
+            r = requests.get(url, headers=headers, timeout=10)
+            if r.status_code != 200 or len(r.content) < 15000:
+                continue
+            img = Image.open(BytesIO(r.content)).convert("RGB")
+            ratio = img.width / max(1, img.height)
+            if img.width < min_width or img.height < min_height or not (0.7 <= ratio <= 2.6):
+                continue
+            return img
+        except Exception:
+            continue
+    return None
+
+
+def fetch_rss_news(per_category: int = 1, exclude_titles: set | None = None, return_meta: bool = False):
     """Fetch top hot & trending headlines from authorized Iranian agencies (excluding blocked sources)."""
     feeds = [
         (
@@ -649,6 +715,8 @@ def fetch_rss_news(per_category: int = 1, exclude_titles: set | None = None):
                 root = ET.fromstring(r.content)
                 for idx, item in enumerate(root.findall(".//item")[:12]):
                     title = (item.findtext("title") or "").strip()
+                    link = (item.findtext("link") or "").strip()
+                    img_url = extract_rss_image_url(item)
                     desc = re.sub(r"<[^>]+>", "", (item.findtext("description") or "")).strip()
                     combined = f"{title} {desc}".lower()
                     if not title or any(b in combined for b in BLOCKED_KEYWORDS):
@@ -664,6 +732,8 @@ def fetch_rss_news(per_category: int = 1, exclude_titles: set | None = None):
                         "agency": agency,
                         "title": title,
                         "desc": desc,
+                        "link": link,
+                        "img_url": img_url,
                         "words": words,
                         "pos": idx,
                     }
@@ -706,6 +776,7 @@ def fetch_rss_news(per_category: int = 1, exclude_titles: set | None = None):
     # Second pass: score each candidate by cross-agency trending corroboration + hot keywords + recency
     exclude_set = exclude_titles or set()
     stories = []
+    meta_list = []
     used_titles = set()
     used_word_sets = []
     for label, _ in feeds:
@@ -741,7 +812,7 @@ def fetch_rss_news(per_category: int = 1, exclude_titles: set | None = None):
 
         scored.sort(key=lambda x: x[0], reverse=True)
         picked_in_cat = []
-        for _, cand in scored:
+        for sc, cand in scored:
             if len(picked_in_cat) >= per_category:
                 break
             if cand["title"] in used_titles:
@@ -755,7 +826,12 @@ def fetch_rss_news(per_category: int = 1, exclude_titles: set | None = None):
             desc = cand["desc"]
             short_desc = (desc[:170] + "...") if len(desc) > 170 else desc
             stories.append((label, cand["title"], short_desc))
+            if return_meta:
+                meta_list.append((sc, cand))
 
+    if return_meta:
+        meta_list.sort(key=lambda x: x[0], reverse=True)
+        return stories, [m for _, m in meta_list]
     return stories
 
 
@@ -857,8 +933,8 @@ def build_visual_magazine(stories, date_str: str, time_str: str, out_path: str):
     canvas.save(out_path, "JPEG", quality=96)
 
 
-def build_hourly_news_card(stories, title_fa: str, date_str: str, time_str: str, out_path: str):
-    """Build a domain-grouped editorial news card showing complete wrapped headlines per category."""
+def build_hourly_news_card(stories, title_fa: str, date_str: str, time_str: str, out_path: str, hero_image=None, hero_title: str = ""):
+    """Build a domain-grouped editorial news card with optional hero news photo and wrapped headlines."""
     grouped = []
     seen_labels = {}
     for label, title, _ in stories:
@@ -870,6 +946,7 @@ def build_hourly_news_card(stories, title_fa: str, date_str: str, time_str: str,
     width = 1200
     card_gap = 18
     header_h = 215
+    hero_block_h = 370 if hero_image is not None else 0
     footer_h = 95
     line_h = 34
     item_gap = 12
@@ -877,7 +954,7 @@ def build_hourly_news_card(stories, title_fa: str, date_str: str, time_str: str,
     for _, wrapped_items in grouped:
         content_h = sum(len(wlines) * line_h + item_gap for wlines in wrapped_items)
         cat_heights.append(74 + content_h + 10)
-    height = header_h + sum(cat_heights) + max(0, len(grouped) - 1) * card_gap + footer_h
+    height = header_h + hero_block_h + sum(cat_heights) + max(0, len(grouped) - 1) * card_gap + footer_h
 
     canvas = Image.new("RGB", (width, height), color="#070a14")
     draw = ImageDraw.Draw(canvas)
@@ -927,6 +1004,33 @@ def build_hourly_news_card(stories, title_fa: str, date_str: str, time_str: str,
 
     card_x1, card_x2 = 70, width - 70
     cy1 = header_h
+    if hero_image is not None:
+        hx1, hy1, hx2, hy2 = card_x1, cy1, card_x2, cy1 + 345
+        hw, hh = hx2 - hx1, hy2 - hy1
+        fitted = ImageOps.fit(hero_image, (hw, hh), method=Image.Resampling.LANCZOS).convert("RGBA")
+        # Dark gradient at bottom of hero photo for crisp caption readability
+        grad = Image.new("RGBA", (hw, hh), (0, 0, 0, 0))
+        gd = ImageDraw.Draw(grad)
+        for gy in range(hh // 2, hh):
+            alpha = int(215 * ((gy - hh // 2) / max(1, hh // 2)))
+            gd.line([(0, gy), (hw, gy)], fill=(7, 10, 20, alpha))
+        fitted = Image.alpha_composite(fitted, grad)
+
+        mask_h = Image.new("L", (hw, hh), 0)
+        ImageDraw.Draw(mask_h).rounded_rectangle([(0, 0), (hw, hh)], radius=18, fill=255)
+        canvas.paste(fitted.convert("RGB"), (hx1, hy1), mask_h)
+        ImageDraw.Draw(canvas).rounded_rectangle([(hx1, hy1), (hx2, hy2)], radius=18, outline=(212, 175, 55), width=2)
+
+        ov_b = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        ImageDraw.Draw(ov_b).rounded_rectangle([(hx2 - 260, hy1 + 16), (hx2 - 18, hy1 + 54)], radius=10, fill=(15, 23, 42, 215), outline=(212, 175, 55, 220), width=1)
+        canvas = Image.alpha_composite(canvas.convert("RGBA"), ov_b).convert("RGB")
+        dh = ImageDraw.Draw(canvas)
+        dh.text((hx2 - 139, hy1 + 23), fa("تصویر برگزیده این ساعت"), fill="#ffd700", font=font_badge, anchor="mt")
+        if hero_title:
+            ht_short = (hero_title[:68] + "...") if len(hero_title) > 68 else hero_title
+            dh.text((hx2 - 24, hy2 - 44), fa(ht_short), fill="#ffffff", font=font_item, anchor="ra")
+        cy1 = hy2 + 25
+
     for idx, (label, items) in enumerate(grouped):
         ch = cat_heights[idx]
         cy2 = cy1 + ch
@@ -1338,13 +1442,24 @@ def wrap_fa_lines(text: str, max_chars: int = 38):
     return lines[:2]
 
 
-def build_breaking_banner(category_fa: str, headline_fa: str, date_str: str, out_path: str):
+def build_breaking_banner(category_fa: str, headline_fa: str, date_str: str, out_path: str, hero_image=None):
     width, height = 1200, 630
-    canvas = Image.new("RGB", (width, height), (9, 13, 22))
-    draw = ImageDraw.Draw(canvas)
-    for x in range(30, width, 36):
-        for y in range(30, height, 36):
-            draw.point((x, y), fill=(28, 38, 60))
+    if hero_image is not None:
+        base_rgba = ImageOps.fit(hero_image, (width, height), method=Image.Resampling.LANCZOS).convert("RGBA")
+        # Editorial dark obsidian gradient overlay so text on the right remains crisp
+        overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        od = ImageDraw.Draw(overlay)
+        for x in range(width):
+            ratio = x / width
+            alpha = int(150 + 95 * ratio)
+            od.line([(x, 0), (x, height)], fill=(9, 13, 22, alpha))
+        canvas = Image.alpha_composite(base_rgba, overlay).convert("RGB")
+    else:
+        canvas = Image.new("RGB", (width, height), (9, 13, 22))
+        draw = ImageDraw.Draw(canvas)
+        for x in range(30, width, 36):
+            for y in range(30, height, 36):
+                draw.point((x, y), fill=(28, 38, 60))
 
     glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw_g = ImageDraw.Draw(glow)
@@ -1428,11 +1543,12 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
                 for item in root.findall(".//item")[:5]:
                     title = (item.findtext("title") or "").strip()
                     link = (item.findtext("link") or title).strip()
+                    img_url = extract_rss_image_url(item)
                     desc = re.sub(r"<[^>]+>", "", (item.findtext("description") or "")).strip()
                     combined = f"{title} {desc}".lower()
                     if any(b in combined for b in BLOCKED_KEYWORDS) or not title:
                         continue
-                    collected.append((cat, agency, title, desc, link))
+                    collected.append((cat, agency, title, desc, link, img_url))
                 break
             except Exception as exc:
                 print(f"Breaking RSS error ({url}):", exc)
@@ -1447,7 +1563,7 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
     def count_agency_corroboration(target_title: str, target_agency: str) -> int:
         words = {w for w in re.findall(r"[\w‌]+", target_title) if len(w) >= 4}
         other_agencies = set()
-        for _, ag, t, _, _ in collected:
+        for _, ag, t, _, _, _ in collected:
             if ag != target_agency:
                 t_words = {w for w in re.findall(r"[\w‌]+", t) if len(w) >= 4}
                 if len(words & t_words) >= 3:
@@ -1455,7 +1571,7 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
         return len(other_agencies)
 
     chosen = None
-    for cat, agency, title, desc, link in collected:
+    for cat, agency, title, desc, link, img_url in collected:
         if link in seen_set or title in seen_set:
             continue
         if any(sk in f"{title} {desc}".lower() for sk in SPORTS_LEAK_KEYWORDS):
@@ -1467,10 +1583,10 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
         is_explicit_fouri = "فوری" in title
         corroborated = count_agency_corroboration(title, agency) >= 1
         if is_explicit_fouri or (has_urgent_kw and corroborated):
-            chosen = (cat, title, desc, link)
+            chosen = (cat, title, desc, link, img_url)
             break
 
-    for _, _, title, _, link in collected:
+    for _, _, title, _, link, _ in collected:
         if link not in seen_set:
             seen_list.append(link)
         if title not in seen_set:
@@ -1484,10 +1600,11 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
         print("No new breaking headlines found.")
         return
 
-    cat, title, desc, link = chosen
+    cat, title, desc, link, img_url = chosen
     short_desc = (desc[:260] + "...") if len(desc) > 260 else desc
     out_img = os.path.join(BASE_DIR, "output_breaking.jpg")
-    build_breaking_banner(cat, title, f"{date_str}، ساعت {time_str}", out_img)
+    hero_img = fetch_story_image(img_url=img_url, article_url=link)
+    build_breaking_banner(cat, title, f"{date_str}، ساعت {time_str}", out_img, hero_image=hero_img)
     caption = (
         f"🚨 <b>فوری | {title}</b>\n\n"
         f"▫️ {cat} | {date_str}، ساعت {time_str}\n\n"
@@ -1966,10 +2083,19 @@ def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: 
             except Exception:
                 seen_hourly = []
 
-        stories = fetch_rss_news(per_category=3, exclude_titles=set(seen_hourly))
+        stories, meta_stories = fetch_rss_news(per_category=3, exclude_titles=set(seen_hourly), return_meta=True)
         if not stories:
             print("No RSS stories fetched; skipping post.")
             return False
+
+        hero_img = None
+        hero_title = ""
+        for m in meta_stories[:4]:
+            candidate_img = fetch_story_image(img_url=m.get("img_url", ""), article_url=m.get("link", ""))
+            if candidate_img is not None:
+                hero_img = candidate_img
+                hero_title = m.get("title", "")
+                break
 
         titles_map = {
             "hourly": f"بسته خبری ساعت {time_str}",
@@ -1979,7 +2105,7 @@ def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: 
         }
         title_fa = titles_map[slot]
         out_img = os.path.join(BASE_DIR, f"output_{slot}.jpg")
-        build_hourly_news_card(stories, title_fa, date_str, time_str, out_img)
+        build_hourly_news_card(stories, title_fa, date_str, time_str, out_img, hero_image=hero_img, hero_title=hero_title)
         header = f"🗞 <b>{title_fa} | روز آنلاین</b>\n▫️ {date_str}"
         full_text = _format_full_grouped_news(header, stories)
         if not dry_run:
