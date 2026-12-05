@@ -1627,6 +1627,155 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
         print("Dry-run breaking news matched:", title)
 
 
+AGENCY_FA_NAMES = {
+    "irna": "ایرنا",
+    "isna": "ایسنا",
+    "mehr": "مهر",
+    "asriran": "عصر ایران",
+    "fararu": "فرارو",
+    "khabaronline": "خبرآنلاین",
+    "entekhab": "انتخاب",
+    "digiato": "دیجیاتو",
+    "zoomit": "زومیت",
+    "euronews": "یورونیوز",
+    "ecoiran": "اکوایران",
+    "tejaratnews": "تجارت‌نیوز",
+    "varzesh3": "ورزش سه",
+}
+
+
+def _load_pending_viral() -> dict:
+    p = os.path.join(BASE_DIR, "pending_viral.json")
+    if os.path.exists(p):
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {}
+
+
+def _save_pending_viral(data: dict):
+    p = os.path.join(BASE_DIR, "pending_viral.json")
+    # Keep at most 20 most recent pending items
+    if len(data) > 20:
+        keys = list(data.keys())[-20:]
+        data = {k: data[k] for k in keys}
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def run_viral_hunter(token: str, admin_chat_id: str, date_str: str, time_str: str, dry_run: bool):
+    """Find an engaging/viral story with a real quality photo and send to admin for approval."""
+    if not dry_run and not admin_chat_id:
+        print("ADMIN_CHAT_ID is required for viral approval workflow.")
+        return
+
+    seen_path = os.path.join(BASE_DIR, "seen_viral.json")
+    seen_list = []
+    if os.path.exists(seen_path):
+        try:
+            with open(seen_path, "r", encoding="utf-8") as f:
+                seen_list = json.load(f).get("seen", [])
+        except Exception:
+            seen_list = []
+    seen_set = set(seen_list)
+
+    viral_feeds = [
+        ("asriran", "https://www.asriran.com/fa/rss/allnews"),
+        ("fararu", "https://fararu.com/fa/rss/allnews"),
+        ("khabaronline", "https://www.khabaronline.ir/rss"),
+        ("isna", "https://www.isna.ir/rss?tp=14"),
+        ("digiato", "https://digiato.com/feed"),
+        ("euronews", "https://parsi.euronews.com/rss"),
+    ]
+    viral_keywords = [
+        "ویدئو", "ویدیو", "کلیپ", "حاشیه", "عجیب", "جالب", "پربازدید",
+        "ماجرا", "واکنش", "رکورد", "کلنگ", "شوخی", "تصویر", "لحظه",
+        "ترامپ", "ایلان ماسک", "باورنکردنی", "خبرساز",
+    ]
+    headers = {"User-Agent": "Mozilla/5.0"}
+    candidates = []
+    for agency, url in viral_feeds:
+        try:
+            r = requests.get(url, headers=headers, timeout=10)
+            if r.status_code != 200:
+                continue
+            root = ET.fromstring(r.content)
+            for idx, item in enumerate(root.findall(".//item")[:15]):
+                title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
+                img_url = extract_rss_image_url(item)
+                desc = re.sub(r"<[^>]+>", "", (item.findtext("description") or "")).strip()
+                combined = f"{title} {desc}".lower()
+                if not title or title in seen_set or link in seen_set:
+                    continue
+                if any(b in combined for b in BLOCKED_KEYWORDS):
+                    continue
+                kw_hits = sum(1 for k in viral_keywords if k in title or k in desc)
+                score = kw_hits * 10 + max(0, 15 - idx) * 0.5 + (5 if img_url else 0)
+                candidates.append((score, agency, title, desc, link, img_url))
+        except Exception as exc:
+            print(f"Viral RSS error ({url}):", exc)
+
+    candidates.sort(key=lambda x: x[0], reverse=True)
+    chosen = None
+    hero_img = None
+    for _, agency, title, desc, link, img_url in candidates[:12]:
+        img = fetch_story_image(img_url=img_url, article_url=link)
+        if img is not None:
+            chosen = (agency, title, desc, link, img_url)
+            hero_img = img
+            break
+
+    if not chosen or hero_img is None:
+        print("No viral photo story found.")
+        return
+
+    agency, title, desc, link, img_url = chosen
+    agency_fa = AGENCY_FA_NAMES.get(agency, agency)
+    short_desc = (desc[:320] + "...") if len(desc) > 320 else desc
+    caption = (
+        f"🎬 <b>{title}</b>\n\n"
+        f"{short_desc}\n\n"
+        f"▫️ منبع: {agency_fa}\n\n"
+        f"───────\n"
+        f"روز آنلاین 🆔 @RoozOnlineChannel"
+    )
+    if dry_run:
+        out_img = os.path.join(BASE_DIR, "output_viral.jpg")
+        hero_img.save(out_img, "JPEG", quality=95)
+        print("Dry-run viral story matched:", title, "| source:", agency_fa)
+        return
+
+    item_id = f"v{int(datetime.datetime.now().timestamp())}"
+    pending = _load_pending_viral()
+    pending[item_id] = {
+        "type": "photo_url",
+        "img_url": img_url,
+        "link": link,
+        "caption": safe_caption(caption),
+    }
+    _save_pending_viral(pending)
+
+    seen_list.append(title)
+    if link:
+        seen_list.append(link)
+    with open(seen_path, "w", encoding="utf-8") as f:
+        json.dump({"seen": seen_list[-120:]}, f, ensure_ascii=False, indent=2)
+
+    out_img = os.path.join(BASE_DIR, "output_viral.jpg")
+    hero_img.save(out_img, "JPEG", quality=95)
+    approval_kb = {
+        "inline_keyboard": [[
+            {"text": "✅ تأیید و انتشار در کانال", "callback_data": f"approve_viral:{item_id}"},
+            {"text": "❌ رد کردن", "callback_data": f"reject_viral:{item_id}"},
+        ]]
+    }
+    preview_cap = safe_caption(f"📩 <b>پیشنهاد انتشار (نیازمند تأیید شما):</b>\n\n{caption}")
+    send_telegram_photo(token, admin_chat_id, out_img, preview_cap, reply_markup=approval_kb)
+
+
 def run_daily_report(token: str, chat_id: str, admin_chat_id: str, date_str: str, time_str: str, dry_run: bool):
     """Send a private nightly growth & status report to the channel admin."""
     if not dry_run and not admin_chat_id:
@@ -1917,10 +2066,104 @@ def run_admin_commands(token: str, chat_id: str, admin_chat_id: str, date_str: s
         uid = upd.get("update_id", 0)
         if uid >= max_uid:
             max_uid = uid + 1
+
+        cb = upd.get("callback_query")
+        if cb:
+            cb_sender = str(cb.get("from", {}).get("id", ""))
+            cb_data = cb.get("data", "")
+            cb_id = cb.get("id", "")
+            cb_msg = cb.get("message") or {}
+            cb_msg_id = cb_msg.get("message_id")
+            if cb_sender == str(admin_chat_id) and not dry_run:
+                if cb_data.startswith("approve_viral:"):
+                    item_id = cb_data.split(":", 1)[1]
+                    pending = _load_pending_viral()
+                    entry = pending.pop(item_id, None)
+                    _save_pending_viral(pending)
+                    if entry:
+                        ok_pub = False
+                        if entry.get("type") == "photo" and entry.get("file_id"):
+                            r_p = requests.post(
+                                f"https://api.telegram.org/bot{token}/sendPhoto",
+                                data={"chat_id": chat_id, "photo": entry["file_id"], "caption": entry["caption"], "parse_mode": "HTML"},
+                                timeout=20,
+                            )
+                            ok_pub = bool(r_p.json().get("ok"))
+                        elif entry.get("type") == "video" and entry.get("file_id"):
+                            r_v = requests.post(
+                                f"https://api.telegram.org/bot{token}/sendVideo",
+                                data={"chat_id": chat_id, "video": entry["file_id"], "caption": entry["caption"], "parse_mode": "HTML"},
+                                timeout=30,
+                            )
+                            ok_pub = bool(r_v.json().get("ok"))
+                        elif entry.get("type") == "photo_url":
+                            img = fetch_story_image(img_url=entry.get("img_url", ""), article_url=entry.get("link", ""))
+                            if img is not None:
+                                tmp_path = os.path.join(BASE_DIR, "output_viral_pub.jpg")
+                                img.save(tmp_path, "JPEG", quality=95)
+                                res = send_telegram_photo(token, chat_id, tmp_path, entry["caption"], "🔥")
+                                ok_pub = bool(res.get("ok"))
+                        ans_txt = "✅ در کانال منتشر شد!" if ok_pub else "⚠️ خطا در انتشار!"
+                        requests.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery", data={"callback_query_id": cb_id, "text": ans_txt}, timeout=10)
+                        if cb_msg_id:
+                            requests.post(f"https://api.telegram.org/bot{token}/editMessageReplyMarkup", data={"chat_id": admin_chat_id, "message_id": cb_msg_id, "reply_markup": json.dumps({"inline_keyboard": []})}, timeout=10)
+                            requests.post(f"https://api.telegram.org/bot{token}/sendMessage", data={"chat_id": admin_chat_id, "text": ans_txt}, timeout=10)
+                    else:
+                        requests.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery", data={"callback_query_id": cb_id, "text": "این مورد قبلاً پردازش شده است."}, timeout=10)
+                elif cb_data.startswith("reject_viral:"):
+                    item_id = cb_data.split(":", 1)[1]
+                    pending = _load_pending_viral()
+                    pending.pop(item_id, None)
+                    _save_pending_viral(pending)
+                    requests.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery", data={"callback_query_id": cb_id, "text": "❌ رد شد."}, timeout=10)
+                    if cb_msg_id:
+                        requests.post(f"https://api.telegram.org/bot{token}/editMessageReplyMarkup", data={"chat_id": admin_chat_id, "message_id": cb_msg_id, "reply_markup": json.dumps({"inline_keyboard": []})}, timeout=10)
+                        requests.post(f"https://api.telegram.org/bot{token}/sendMessage", data={"chat_id": admin_chat_id, "text": "❌ پیش‌نویس لغو شد."}, timeout=10)
+            continue
+
         msg = upd.get("message") or {}
         sender_id = str(msg.get("chat", {}).get("id", ""))
+        if sender_id != str(admin_chat_id):
+            continue
+
+        # Handle direct photo or video sent by admin for formatted channel publishing
+        if (msg.get("photo") or msg.get("video")) and not dry_run:
+            raw_cap = (msg.get("caption") or "").strip()
+            footer_sig = "روز آنلاین 🆔 @RoozOnlineChannel"
+            formatted_cap = raw_cap if footer_sig in raw_cap else (f"{raw_cap}\n\n───────\n{footer_sig}" if raw_cap else f"───────\n{footer_sig}")
+            formatted_cap = safe_caption(formatted_cap)
+            item_id = f"m{uid}"
+            pending = _load_pending_viral()
+            if msg.get("photo"):
+                file_id = msg["photo"][-1]["file_id"]
+                pending[item_id] = {"type": "photo", "file_id": file_id, "caption": formatted_cap}
+                endpoint, field = "sendPhoto", "photo"
+            else:
+                file_id = msg["video"]["file_id"]
+                pending[item_id] = {"type": "video", "file_id": file_id, "caption": formatted_cap}
+                endpoint, field = "sendVideo", "video"
+            _save_pending_viral(pending)
+            approval_kb = {
+                "inline_keyboard": [[
+                    {"text": "✅ تأیید و انتشار در کانال", "callback_data": f"approve_viral:{item_id}"},
+                    {"text": "❌ لغو", "callback_data": f"reject_viral:{item_id}"},
+                ]]
+            }
+            requests.post(
+                f"https://api.telegram.org/bot{token}/{endpoint}",
+                data={
+                    "chat_id": admin_chat_id,
+                    field: file_id,
+                    "caption": safe_caption(f"📩 <b>پیش‌نمایش پست ارسالی شما:</b>\n\n{formatted_cap}"),
+                    "parse_mode": "HTML",
+                    "reply_markup": json.dumps(approval_kb, ensure_ascii=False),
+                },
+                timeout=20,
+            )
+            continue
+
         text = (msg.get("text") or "").strip().lower()
-        if sender_id != str(admin_chat_id) or not text:
+        if not text:
             continue
 
         print(f"Processing admin command: {text}")
@@ -1934,7 +2177,9 @@ def run_admin_commands(token: str, chat_id: str, admin_chat_id: str, date_str: s
                 "▫️ /market — انتشار فوری کارت جدید قیمت طلا و ارز\n"
                 "▫️ /news — انتشار فوری بسته اخبار روز\n"
                 "▫️ /poll — ارسال نظرسنجی جدید در کانال\n"
-                "▫️ /morning — ارسال کارت تقویم و اوقات شرعی\n\n"
+                "▫️ /morning — ارسال کارت تقویم و اوقات شرعی\n"
+                "▫️ /viral — پیشنهاد یک خبر وایرال عکس‌دار برای تأیید\n"
+                "▫️ ارسال مستقیم عکس یا ویدیو — ساخت پیش‌نمایش رسمی و انتشار با تأیید شما\n\n"
                 "<i>(دستورات حداکثر ظرف ۱۵ تا ۳۰ دقیقه پردازش می‌شوند)</i>"
             )
             requests.post(f"https://api.telegram.org/bot{token}/sendMessage", data={"chat_id": admin_chat_id, "text": help_msg, "parse_mode": "HTML"}, timeout=10)
@@ -1964,6 +2209,8 @@ def run_admin_commands(token: str, chat_id: str, admin_chat_id: str, date_str: s
         elif text.startswith("/poll"):
             run_poll(token, chat_id, False)
             requests.post(f"https://api.telegram.org/bot{token}/sendMessage", data={"chat_id": admin_chat_id, "text": "✅ نظرسنجی جدید در کانال ارسال شد."}, timeout=10)
+        elif text.startswith("/viral"):
+            run_viral_hunter(token, admin_chat_id, date_str, time_str, False)
         elif text.startswith("/morning"):
             g_str, h_str, tms = fetch_morning_data()
             out_img = os.path.join(BASE_DIR, "output_morning.jpg")
@@ -2270,7 +2517,7 @@ def run_pulse(token: str, chat_id: str, date_str: str, time_str: str, dry_run: b
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["auto", "morning", "market", "hourly", "midday", "afternoon", "night", "magazine", "alert", "breaking", "report", "poll", "weekly_chart", "commands", "noon_pulse", "morning_pulse"], default="auto")
+    parser.add_argument("--mode", choices=["auto", "morning", "market", "hourly", "midday", "afternoon", "night", "magazine", "alert", "breaking", "viral", "report", "poll", "weekly_chart", "commands", "noon_pulse", "morning_pulse"], default="auto")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -2300,6 +2547,11 @@ def main():
         run_admin_commands(token, chat_id, admin_chat_id, date_str, time_str, args.dry_run)
         run_catchup(token, chat_id, tehran_dt, today_key, date_str, time_str, args.dry_run)
         run_breaking_watcher(token, chat_id, date_str, time_str, args.dry_run)
+        return
+
+    if mode == "viral":
+        admin_chat_id = os.environ.get("ADMIN_CHAT_ID", "")
+        run_viral_hunter(token, admin_chat_id, date_str, time_str, args.dry_run)
         return
 
     if mode == "commands":
