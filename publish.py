@@ -2224,17 +2224,25 @@ def build_noon_pulse_card(
 
 def run_pulse(token: str, chat_id: str, date_str: str, time_str: str, dry_run: bool = False, morning: bool = False):
     market_items = fetch_market_items() or []
-    news_by_cat = fetch_rss_news() or {}
+    news_stories = fetch_rss_news() or []
     headlines = []
-    for items in news_by_cat.values():
-        for it in items:
-            t = it.get("title", "").strip()
+    if isinstance(news_stories, dict):
+        for items in news_stories.values():
+            for it in items:
+                t = (it.get("title", "") if isinstance(it, dict) else str(it)).strip()
+                if t and t not in headlines:
+                    headlines.append(t)
+                if len(headlines) >= 3:
+                    break
+            if len(headlines) >= 3:
+                break
+    else:
+        for story in news_stories:
+            t = (story[1] if isinstance(story, (tuple, list)) and len(story) > 1 else str(story)).strip()
             if t and t not in headlines:
                 headlines.append(t)
             if len(headlines) >= 3:
                 break
-        if len(headlines) >= 3:
-            break
 
     if morning:
         out_img = os.path.join(BASE_DIR, "morning_pulse.jpg")
