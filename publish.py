@@ -572,7 +572,7 @@ def _extract_meaningful_words(text: str) -> set:
     return words - FA_STOPWORDS
 
 
-def fetch_rss_news():
+def fetch_rss_news(per_category: int = 1, exclude_titles: set | None = None):
     """Fetch top hot & trending headlines from authorized Iranian agencies (excluding blocked sources)."""
     feeds = [
         (
@@ -704,15 +704,14 @@ def fetch_rss_news():
             print(f"Trending reference RSS error ({url}):", exc)
 
     # Second pass: score each candidate by cross-agency trending corroboration + hot keywords + recency
+    exclude_set = exclude_titles or set()
     stories = []
     used_titles = set()
+    used_word_sets = []
     for label, _ in feeds:
         candidates = cat_candidates.get(label, [])
-        best_entry = None
-        best_score = -10**9
+        scored = []
         for cand in candidates:
-            if cand["title"] in used_titles:
-                continue
             # Count how many OTHER agencies are covering the same topic
             corroborating_agencies = set()
             for other in all_global_items:
@@ -728,23 +727,34 @@ def fetch_rss_news():
             )
             noise_hits = sum(1 for nw in LOW_PRIORITY_NOISE if nw in cand["title"])
             recency_bonus = max(0, 12 - cand["pos"]) * 0.5
+            fresh_bonus = 0.0 if cand["title"] in exclude_set else 15.0
 
             score = (
                 len(corroborating_agencies) * 10.0
                 + hot_hits * 4.0
                 + incident_hits * 6.0
                 + recency_bonus
+                + fresh_bonus
                 - noise_hits * 6.0
             )
-            if score > best_score:
-                best_score = score
-                best_entry = cand
+            scored.append((score, cand))
 
-        if best_entry:
-            used_titles.add(best_entry["title"])
-            desc = best_entry["desc"]
+        scored.sort(key=lambda x: x[0], reverse=True)
+        picked_in_cat = []
+        for _, cand in scored:
+            if len(picked_in_cat) >= per_category:
+                break
+            if cand["title"] in used_titles:
+                continue
+            # Avoid picking duplicate/near-duplicate angles of the same event within or across categories
+            if any(len(cand["words"] & prev_words) >= 3 for prev_words in used_word_sets):
+                continue
+            picked_in_cat.append(cand)
+            used_titles.add(cand["title"])
+            used_word_sets.append(cand["words"])
+            desc = cand["desc"]
             short_desc = (desc[:170] + "...") if len(desc) > 170 else desc
-            stories.append((label, best_entry["title"], short_desc))
+            stories.append((label, cand["title"], short_desc))
 
     return stories
 
@@ -845,6 +855,146 @@ def build_visual_magazine(stories, date_str: str, time_str: str, out_path: str):
 
     draw_footer(canvas, width, height, "مجله تصویری روز آنلاین - گزیده داغ‌ترین اخبار ایران و جهان")
     canvas.save(out_path, "JPEG", quality=96)
+
+
+def build_hourly_news_card(stories, title_fa: str, date_str: str, time_str: str, out_path: str):
+    """Build a domain-grouped editorial news card showing multiple headlines per category."""
+    grouped = []
+    seen_labels = {}
+    for label, title, _ in stories:
+        if label not in seen_labels:
+            seen_labels[label] = []
+            grouped.append((label, seen_labels[label]))
+        seen_labels[label].append(title)
+
+    width = 1200
+    card_gap = 18
+    header_h = 215
+    footer_h = 95
+    cat_heights = [76 + max(1, len(items)) * 46 + 16 for _, items in grouped]
+    height = header_h + sum(cat_heights) + max(0, len(grouped) - 1) * card_gap + footer_h
+
+    canvas = Image.new("RGB", (width, height), color="#070a14")
+    draw = ImageDraw.Draw(canvas)
+    for y in range(height):
+        ratio = y / max(1, height)
+        draw.line(
+            [(0, y), (width, y)],
+            fill=(int(8 + 10 * ratio), int(12 + 16 * ratio), int(24 + 22 * (1 - ratio))),
+        )
+
+    glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw_g = ImageDraw.Draw(glow)
+    draw_g.ellipse([-140, -100, 520, 460], fill=(212, 175, 55, 38))
+    draw_g.ellipse([width - 440, 350, width + 180, 960], fill=(6, 182, 212, 30))
+    draw_g.ellipse([-100, height - 520, 480, height + 100], fill=(59, 130, 246, 26))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=90))
+    canvas = Image.alpha_composite(canvas.convert("RGBA"), glow).convert("RGB")
+
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 44)
+    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 23)
+    font_badge = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 22)
+    font_item = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 24)
+
+    if os.path.exists(LOGO_PATH):
+        logo_size = 116
+        logo = Image.open(LOGO_PATH).convert("RGBA").resize((logo_size, logo_size), Image.Resampling.LANCZOS)
+        mask = Image.new("L", (logo_size, logo_size), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, logo_size, logo_size), fill=255)
+        logo_circ = Image.new("RGBA", (logo_size, logo_size), (0, 0, 0, 0))
+        logo_circ.paste(logo, (0, 0), mask)
+        ImageDraw.Draw(logo_circ).ellipse((2, 2, logo_size - 4, logo_size - 4), outline=(212, 175, 55, 240), width=3)
+        canvas.paste(logo_circ, (70, 52), logo_circ)
+
+    draw_m = ImageDraw.Draw(canvas)
+    draw_m.text((width - 70, 58), fa(title_fa), fill="#ffd700", font=font_titr, anchor="ra")
+    draw_m.text((width - 70, 126), fa(f"گزیده چندخبره از مهم‌ترین حوزه‌ها - {date_str}، ساعت {time_str}"), fill="#cbd5e1", font=font_sub, anchor="ra")
+    draw_m.line([(70, 190), (width - 70, 190)], fill=(212, 175, 55, 190), width=2)
+
+    cat_styles = {
+        "دیپلماسی": ("دیپلماسی و سیاست", (30, 58, 138, 235), (59, 130, 246)),
+        "اقتصاد": ("اقتصاد و بازار", (14, 76, 50, 235), (34, 197, 94)),
+        "فناوری": ("فناوری و هوش مصنوعی", (15, 82, 102, 235), (6, 182, 212)),
+        "بین‌الملل": ("رویدادهای جهان", (76, 29, 149, 235), (168, 85, 247)),
+        "حوادث": ("حوادث و هشدار", (127, 29, 29, 235), (239, 68, 68)),
+        "ورزش": ("ورزش و فوتبال", (124, 45, 18, 235), (249, 115, 22)),
+    }
+
+    card_x1, card_x2 = 70, width - 70
+    cy1 = header_h
+    for idx, (label, items) in enumerate(grouped):
+        ch = cat_heights[idx]
+        cy2 = cy1 + ch
+
+        pill_text, pill_bg, pill_border = ("خبر روز", (30, 41, 59, 235), (148, 163, 184))
+        for k, v in cat_styles.items():
+            if k in label:
+                pill_text, pill_bg, pill_border = v
+                break
+
+        ov_c = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        d_c = ImageDraw.Draw(ov_c)
+        d_c.rounded_rectangle(
+            [(card_x1, cy1), (card_x2, cy2)],
+            radius=18,
+            fill=(15, 23, 42, 220),
+            outline=(212, 175, 55, 95),
+            width=1,
+        )
+        pw, ph = 260, 40
+        px2, px1 = card_x2 - 24, card_x2 - 24 - pw
+        py1, py2 = cy1 + 16, cy1 + 16 + ph
+        d_c.rounded_rectangle([(px1, py1), (px2, py2)], radius=10, fill=pill_bg, outline=pill_border, width=1)
+        canvas = Image.alpha_composite(canvas.convert("RGBA"), ov_c).convert("RGB")
+
+        d_t = ImageDraw.Draw(canvas)
+        d_t.text(((px1 + px2) // 2, py1 + 7), fa(pill_text), fill="#ffffff", font=font_badge, anchor="mt")
+        d_t.text((card_x1 + 28, py1 + 8), fa(f"{to_fa_nums(len(items))} خبر"), fill="#ffd700", font=font_badge)
+
+        for item_idx, headline in enumerate(items):
+            iy = cy1 + 74 + item_idx * 46
+            short_hl = (headline[:78] + "...") if len(headline) > 78 else headline
+            d_t.ellipse([card_x2 - 42, iy + 13, card_x2 - 32, iy + 23], fill="#ffd700")
+            d_t.text((card_x2 - 58, iy), fa(short_hl), fill="#f8fafc", font=font_item, anchor="ra")
+
+        cy1 = cy2 + card_gap
+
+    draw_footer(canvas, width, height, "بسته خبری ساعتی روز آنلاین - پوشش جامع اخبار ایران و جهان")
+    canvas.save(out_path, "JPEG", quality=96)
+
+
+def _format_grouped_news_caption(header: str, stories: list, max_len: int = 1020) -> str:
+    """Format multi-item per-category stories cleanly within Telegram's 1024-char caption limit."""
+    footer = "\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
+    grouped = []
+    seen_labels = {}
+    for label, title, _ in stories:
+        if label not in seen_labels:
+            seen_labels[label] = []
+            grouped.append((label, seen_labels[label]))
+        seen_labels[label].append(title)
+
+    for limit_chars in (75, 58, 45, 34):
+        blocks = []
+        for label, items in grouped:
+            lines = [f"<b>{label}</b>"]
+            for t in items:
+                clean = (t[:limit_chars] + "...") if len(t) > limit_chars else t
+                lines.append(f"▫️ {clean}")
+            blocks.append("\n".join(lines))
+        candidate = f"{header}\n\n" + "\n\n".join(blocks) + footer
+        if len(candidate) <= max_len:
+            return candidate
+
+    # Fallback: up to 2 items per category
+    blocks = []
+    for label, items in grouped:
+        lines = [f"<b>{label}</b>"]
+        for t in items[:2]:
+            clean = (t[:42] + "...") if len(t) > 42 else t
+            lines.append(f"▫️ {clean}")
+        blocks.append("\n".join(lines))
+    return safe_caption(f"{header}\n\n" + "\n\n".join(blocks) + footer, max_len=max_len)
 
 
 def safe_caption(caption: str, max_len: int = 1020) -> str:
@@ -1707,10 +1857,11 @@ def mark_daily_posted(today_key: str, slot: str):
         json.dump({"date": today_key, "posted": sorted(posted)}, f, ensure_ascii=False, indent=2)
 
 
-def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: str, time_str: str, dry_run: bool) -> bool:
-    """Publish one of the 4 scheduled slots (morning, market, afternoon, night) and record in daily_posts_log.json."""
-    if not dry_run and slot in load_daily_log(today_key):
-        print(f"Slot '{slot}' already posted today ({today_key}). Skipping duplicate.")
+def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: str, time_str: str, dry_run: bool, tehran_dt=None) -> bool:
+    """Publish one of the scheduled slots (morning, market, hourly, midday, afternoon, night, magazine)."""
+    log_key = f"hourly_{tehran_dt.hour:02d}" if (slot == "hourly" and tehran_dt is not None) else slot
+    if not dry_run and log_key in load_daily_log(today_key):
+        print(f"Slot '{log_key}' already posted today ({today_key}). Skipping duplicate.")
         return False
 
     if slot == "morning":
@@ -1786,23 +1937,32 @@ def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: 
             print("Dry-run visual magazine generated:", out_img)
         return True
 
-    if slot in ("midday", "afternoon", "night"):
-        stories = fetch_rss_news()
+    if slot in ("hourly", "midday", "afternoon", "night"):
+        seen_hourly_path = os.path.join(BASE_DIR, "seen_hourly_news.json")
+        seen_hourly = []
+        if os.path.exists(seen_hourly_path):
+            try:
+                with open(seen_hourly_path, "r", encoding="utf-8") as f:
+                    seen_hourly = json.load(f).get("seen", [])
+            except Exception:
+                seen_hourly = []
+
+        stories = fetch_rss_news(per_category=3, exclude_titles=set(seen_hourly))
+        if not stories:
+            print("No RSS stories fetched; skipping post.")
+            return False
+
         titles_map = {
+            "hourly": f"بسته خبری ساعت {time_str}",
             "midday": "سرخط اخبار نیمروزی",
             "afternoon": "سرخط اخبار عصرگاهی",
             "night": "جمع‌بندی اخبار شبانه",
         }
         title_fa = titles_map[slot]
-        subtitle_fa = "گزیده مهم‌ترین رویدادهای سیاسی، اقتصادی، فناوری، جهان و ورزش"
         out_img = os.path.join(BASE_DIR, f"output_{slot}.jpg")
-        build_bulletin_banner(title_fa, subtitle_fa, date_str, out_img)
-        header = f"⚡️ <b>بسته {title_fa} | گزیده تحریریه</b>\n\n▫️ {date_str} | ساعت {time_str}\n"
-        body = [f"{label} | <b>{title}</b>\n<blockquote>{desc[:110] + '...' if len(desc) > 110 else desc}</blockquote>" for label, title, desc in stories]
-        if not body:
-            print("No RSS stories fetched; skipping post.")
-            return False
-        caption = f"{header}\n" + "\n\n".join(body) + "\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
+        build_hourly_news_card(stories, title_fa, date_str, time_str, out_img)
+        header = f"🗞 <b>{title_fa} | روز آنلاین</b>\n▫️ {date_str}"
+        caption = _format_grouped_news_caption(header, stories)
         if not dry_run:
             inline_kb = {
                 "inline_keyboard": [[
@@ -1810,8 +1970,11 @@ def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: 
                     {"text": "🗳 نظرسنجی روز", "url": "https://t.me/RoozOnlineChannel"},
                 ]]
             }
-            send_telegram_photo(token, chat_id, out_img, safe_caption(caption), "👏", reply_markup=inline_kb)
-            mark_daily_posted(today_key, slot)
+            send_telegram_photo(token, chat_id, out_img, caption, "👏", reply_markup=inline_kb)
+            mark_daily_posted(today_key, log_key)
+            updated_seen = (seen_hourly + [t for _, t, _ in stories])[-150:]
+            with open(seen_hourly_path, "w", encoding="utf-8") as f:
+                json.dump({"seen": updated_seen}, f, ensure_ascii=False, indent=2)
         else:
             print(f"Dry-run {slot} generated:", out_img)
         return True
@@ -1826,9 +1989,6 @@ def run_catchup(token: str, chat_id: str, tehran_dt, today_key: str, date_str: s
     schedule_gates = [
         (7, "morning"),
         (11, "market"),
-        (13, "midday"),
-        (17, "afternoon"),
-        (21, "night"),
     ]
     for gate_hr, slot in schedule_gates:
         if hr >= gate_hr and slot not in posted:
@@ -1955,7 +2115,7 @@ def run_pulse(token: str, chat_id: str, date_str: str, time_str: str, dry_run: b
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["auto", "morning", "market", "midday", "afternoon", "night", "magazine", "alert", "breaking", "report", "poll", "weekly_chart", "commands", "noon_pulse", "morning_pulse"], default="auto")
+    parser.add_argument("--mode", choices=["auto", "morning", "market", "hourly", "midday", "afternoon", "night", "magazine", "alert", "breaking", "report", "poll", "weekly_chart", "commands", "noon_pulse", "morning_pulse"], default="auto")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -1964,16 +2124,12 @@ def main():
     mode = args.mode
     if mode == "auto":
         hr = tehran_dt.hour
-        if hr < 10:
+        if hr == 7:
             mode = "morning"
-        elif hr < 12:
+        elif hr == 10:
             mode = "market"
-        elif hr < 16:
-            mode = "midday"
-        elif hr < 19:
-            mode = "afternoon"
         else:
-            mode = "night"
+            mode = "hourly"
 
     token = os.environ.get("BOT_TOKEN", "")
     chat_id = os.environ.get("CHAT_ID", "")
@@ -2018,8 +2174,8 @@ def main():
         run_weekly_chart(token, chat_id, date_str, args.dry_run)
         return
 
-    if mode in ("morning", "market", "midday", "afternoon", "night", "magazine"):
-        publish_slot(mode, token, chat_id, today_key, date_str, time_str, args.dry_run)
+    if mode in ("morning", "market", "hourly", "midday", "afternoon", "night", "magazine"):
+        publish_slot(mode, token, chat_id, today_key, date_str, time_str, args.dry_run, tehran_dt=tehran_dt)
 
 
 if __name__ == "__main__":
