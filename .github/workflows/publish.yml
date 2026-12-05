@@ -7,12 +7,8 @@ on:
     - cron: '47 3 * * *'
     # 10:47 Tehran (07:17 UTC) - Market Pulse
     - cron: '17 7 * * *'
-    # 12:47 Tehran (09:17 UTC) - Midday News Summary
-    - cron: '17 9 * * *'
-    # 16:47 Tehran (13:17 UTC) - Afternoon News
-    - cron: '17 13 * * *'
-    # 20:47 Tehran (17:17 UTC) - Night Wrap-Up
-    - cron: '17 17 * * *'
+    # Hourly News Package: 08:47 to 23:47 Tehran (05:17 to 20:17 UTC, skipping 10:47 market slot)
+    - cron: '17 5-6,8-20 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -22,6 +18,7 @@ on:
         type: choice
         options:
           - auto
+          - hourly
           - morning
           - market
           - midday
@@ -62,8 +59,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ -f daily_posts_log.json ]; then
-            git add daily_posts_log.json
-git pull--rebase origin main
-            git diff --staged --quiet || (git commit -m "Update daily_posts_log.json" && git push)
-          fi
+          git add daily_posts_log.json seen_hourly_news.json 2>/dev/null || true
+          git pull --rebase origin main
+          git diff --staged --quiet || (git commit -m "Update daily_posts_log and seen_hourly_news" && git push)
