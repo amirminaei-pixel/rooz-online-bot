@@ -1323,8 +1323,8 @@ def parse_price_int(price_str: str) -> int:
     return int(digits) if digits else 0
 
 
-def run_price_alert(token: str, chat_id: str, date_str: str, time_str: str, dry_run: bool, threshold_pct: float = 1.0):
-    """Compare live rates against market_state.json and alert only on >= threshold_pct swing."""
+def run_price_alert(token: str, chat_id: str, date_str: str, time_str: str, dry_run: bool, threshold_pct: float = 3.0, cooldown_minutes: int = 180):
+    """Compare live rates against market_state.json and alert only on major swings (>= threshold_pct) with cooldown."""
     state_path = os.path.join(BASE_DIR, "market_state.json")
     items = fetch_market_items()
     if not items:
@@ -1335,16 +1335,25 @@ def run_price_alert(token: str, chat_id: str, date_str: str, time_str: str, dry_
     current_prices = {it["title"]: parse_price_int(it["price"]) for it in items if it["title"] in tracked_keys}
 
     prev_prices = {}
+    last_alert_ts = 0.0
     if os.path.exists(state_path):
         try:
             with open(state_path, "r", encoding="utf-8") as f:
-                prev_prices = json.load(f).get("prices", {})
+                state_data = json.load(f)
+                prev_prices = state_data.get("prices", {})
+                last_alert_ts = float(state_data.get("last_alert_ts", 0.0) or 0.0)
         except Exception:
             prev_prices = {}
 
+    now_ts = datetime.datetime.now(datetime.timezone.utc).timestamp()
+    if last_alert_ts and (now_ts - last_alert_ts) < cooldown_minutes * 60:
+        mins_left = int((cooldown_minutes * 60 - (now_ts - last_alert_ts)) // 60)
+        print(f"Price alert in cooldown ({mins_left}m remaining). Skipping.")
+        return
+
     if not prev_prices:
         with open(state_path, "w", encoding="utf-8") as f:
-            json.dump({"updated_at": f"{date_str} {time_str}", "prices": current_prices}, f, ensure_ascii=False, indent=2)
+            json.dump({"updated_at": f"{date_str} {time_str}", "last_alert_ts": last_alert_ts, "prices": current_prices}, f, ensure_ascii=False, indent=2)
         print("Initialized market_state.json baseline:", current_prices)
         return
 
@@ -1360,9 +1369,9 @@ def run_price_alert(token: str, chat_id: str, date_str: str, time_str: str, dry_
         print(f"Market calm (all changes < {threshold_pct}%). No alert sent.")
         return
 
-    # Save new baseline when alert triggers
+    # Save new baseline and cooldown timestamp when alert triggers
     with open(state_path, "w", encoding="utf-8") as f:
-        json.dump({"updated_at": f"{date_str} {time_str}", "prices": current_prices}, f, ensure_ascii=False, indent=2)
+        json.dump({"updated_at": f"{date_str} {time_str}", "last_alert_ts": now_ts, "prices": current_prices}, f, ensure_ascii=False, indent=2)
 
     out_img = os.path.join(BASE_DIR, "output_alert.jpg")
     build_market_card(items, date_str, time_str, out_img)
