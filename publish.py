@@ -1471,13 +1471,7 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
         f"روز آنلاین 🆔 @RoozOnlineChannel"
     )
     if not dry_run:
-        inline_kb = {
-            "inline_keyboard": [[
-                {"text": "📊 مشاهده قیمت لحظه‌ای", "url": "https://t.me/RoozOnlineChannel"},
-                {"text": "⚡️ اخبار فوری", "url": "https://t.me/RoozOnlineChannel"},
-            ]]
-        }
-        send_telegram_photo(token, chat_id, out_img, safe_caption(caption), "🔥", reply_markup=inline_kb)
+        send_telegram_photo(token, chat_id, out_img, safe_caption(caption), "🔥")
     else:
         print("Dry-run breaking news matched:", title)
 
@@ -1964,13 +1958,7 @@ def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: 
         header = f"🗞 <b>{title_fa} | روز آنلاین</b>\n▫️ {date_str}"
         caption = _format_grouped_news_caption(header, stories)
         if not dry_run:
-            inline_kb = {
-                "inline_keyboard": [[
-                    {"text": "📊 مشاهده قیمت لحظه‌ای", "url": "https://t.me/RoozOnlineChannel"},
-                    {"text": "🗳 نظرسنجی روز", "url": "https://t.me/RoozOnlineChannel"},
-                ]]
-            }
-            send_telegram_photo(token, chat_id, out_img, caption, "👏", reply_markup=inline_kb)
+            send_telegram_photo(token, chat_id, out_img, caption, "👏")
             mark_daily_posted(today_key, log_key)
             updated_seen = (seen_hourly + [t for _, t, _ in stories])[-150:]
             with open(seen_hourly_path, "w", encoding="utf-8") as f:
@@ -2104,13 +2092,7 @@ def run_pulse(token: str, chat_id: str, date_str: str, time_str: str, dry_run: b
             + "\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
         )
     if not dry_run:
-        inline_kb = {
-            "inline_keyboard": [[
-                {"text": "📊 مشاهده قیمت لحظه‌ای", "url": "https://t.me/RoozOnlineChannel"},
-                {"text": "⚡️ اخبار فوری", "url": "https://t.me/RoozOnlineChannel"},
-            ]]
-        }
-        send_telegram_photo(token, chat_id, out_img, safe_caption(caption), "🔥", reply_markup=inline_kb)
+        send_telegram_photo(token, chat_id, out_img, safe_caption(caption), "🔥")
 
 
 def main():
