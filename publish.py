@@ -8,7 +8,7 @@ import arabic_reshaper
 import jdatetime
 import requests
 from bidi.algorithm import get_display
-from PIL import Image, ImageDraw, ImageFont, features
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, features
 
 HAS_RAQM = features.check("raqm")
 
