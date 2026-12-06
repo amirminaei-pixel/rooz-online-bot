@@ -40,6 +40,9 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ -f market_state.json ]; then
             git add market_state.json
-            git pull --rebase origin main
-            git diff --staged --quiet || (git commit -m "Update market_state.json baseline" && git push)
+            if ! git diff --staged --quiet; then
+              git commit -m "Update market_state.json baseline"
+              git pull --rebase -X theirs origin main
+              git push
+            fi
           fi
