@@ -1433,6 +1433,24 @@ BREAKING_EXCLUDE_TOPICS = [
     "حزب‌الله",
     "یمن",
     "سوریه",
+    "طرز تهیه",
+    "آشپزی",
+    "شام",
+    "ناهار",
+    "صبحانه",
+    "غذا",
+    "دسر",
+    "کیک",
+    "خورشت",
+    "خوشمزه",
+    "بادمجان",
+    "سبزیجات",
+    "تعبیر خواب",
+    "فال",
+    "رژیم",
+    "لاغری",
+    "آرایش",
+    "مدل لباس",
 ]
 
 
@@ -1589,7 +1607,7 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
         if not is_protected and any(ex in title for ex in BREAKING_EXCLUDE_TOPICS):
             continue
         has_urgent_kw = any(k in title for k in BREAKING_KEYWORDS)
-        is_explicit_fouri = "فوری" in title
+        is_explicit_fouri = title.startswith(("فوری", "خبر فوری")) or "فوری |" in title or "فوری:" in title or "فوری/" in title
         corroborated = count_agency_corroboration(title, agency) >= 1
         if is_explicit_fouri or (has_urgent_kw and corroborated):
             chosen = (cat, title, desc, link, img_url)
