@@ -238,6 +238,20 @@ def build_market_card(items, date_str, time_str, out_path):
     draw_info.text((d_x1 + 90, ribbon_y + 11), fa(date_str), fill="#ffffff", font=font_date)
     draw_info.text((t_x1 + 130, ribbon_y + 11), fa(f"ساعت   {time_str}"), fill="#070d18", font=font_bold)
 
+    hist_path = os.path.join(BASE_DIR, "market_history.json")
+    hist_series = {}
+    if os.path.exists(hist_path):
+        try:
+            with open(hist_path, "r", encoding="utf-8") as f:
+                raw_hist = json.load(f)
+            for dk in sorted(raw_hist.keys())[-7:]:
+                day_map = raw_hist.get(dk, {})
+                for k, v in day_map.items():
+                    if isinstance(v, (int, float)) and v > 0:
+                        hist_series.setdefault(k, []).append(float(v))
+        except Exception:
+            hist_series = {}
+
     start_y, row_h, row_gap = 255, 98, 18
     for idx, item in enumerate(items[:8]):
         ry = start_y + idx * (row_h + row_gap)
@@ -268,6 +282,21 @@ def build_market_card(items, date_str, time_str, out_path):
             draw_item.line([(cx - 6, cy), (cx + 6, cy)], fill="#ffffff", width=2)
 
         draw_item.text((rx1 + 72, ry + 29), fa(item["change"]), fill=ind_color, font=font_pct)
+
+        series = hist_series.get(item["title"], [])
+        if len(series) >= 2:
+            sx1, sx2 = rx1 + 520, rx1 + 616
+            sy1, sy2 = ry + 28, ry + row_h - 28
+            mn, mx = min(series), max(series)
+            span = (mx - mn) if mx > mn else 1.0
+            pts = []
+            for s_idx, val in enumerate(series):
+                px = sx1 + int((s_idx / (len(series) - 1)) * (sx2 - sx1))
+                py = sy2 - int(((val - mn) / span) * (sy2 - sy1))
+                pts.append((px, py))
+            sp_col = (34, 197, 94) if series[-1] > series[0] else ((239, 68, 68) if series[-1] < series[0] else (148, 163, 184))
+            draw_item.line(pts, fill=sp_col, width=3)
+            draw_item.ellipse([pts[-1][0] - 4, pts[-1][1] - 4, pts[-1][0] + 4, pts[-1][1] + 4], fill=sp_col)
 
     draw_footer(canvas, width, height, "مرجع موثق و لحظه‌ای نبض بازار")
     canvas.save(out_path, "JPEG", quality=96)
@@ -1110,6 +1139,73 @@ def _format_full_grouped_news(header: str, stories: list, max_len: int = 4000) -
     return safe_caption(f"{header}\n\n" + "\n\n".join(blocks_titles) + footer, max_len=max_len)
 
 
+def build_daily_timeline_card(stories, date_str: str, time_str: str, out_path: str, hero_image=None):
+    """Build a nightly 'Top 5 Events of Today' timeline card."""
+    top5 = stories[:5]
+    width = 1200
+    header_h = 215
+    hero_h = 320 if hero_image is not None else 0
+    row_h = 135
+    footer_h = 95
+    height = header_h + hero_h + len(top5) * row_h + footer_h
+
+    canvas = Image.new("RGB", (width, height), color="#070a14")
+    draw = ImageDraw.Draw(canvas)
+    for y in range(height):
+        ratio = y / max(1, height)
+        draw.line([(0, y), (width, y)], fill=(int(8 + 10 * ratio), int(12 + 16 * ratio), int(24 + 22 * (1 - ratio))))
+
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 44)
+    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 23)
+    font_badge = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 22)
+    font_item = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 25)
+
+    if os.path.exists(LOGO_PATH):
+        logo_size = 110
+        logo = Image.open(LOGO_PATH).convert("RGBA").resize((logo_size, logo_size), Image.Resampling.LANCZOS)
+        mask = Image.new("L", (logo_size, logo_size), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, logo_size, logo_size), fill=255)
+        logo_circ = Image.new("RGBA", (logo_size, logo_size), (0, 0, 0, 0))
+        logo_circ.paste(logo, (0, 0), mask)
+        ImageDraw.Draw(logo_circ).ellipse((2, 2, logo_size - 4, logo_size - 4), outline=(212, 175, 55, 240), width=3)
+        canvas.paste(logo_circ, (70, 52), logo_circ)
+
+    dm = ImageDraw.Draw(canvas)
+    dm.text((width - 70, 58), fa("۵ رویداد مهم امروز"), fill="#ffd700", font=font_titr, anchor="ra")
+    dm.text((width - 70, 126), fa(f"جمع‌بندی ویژه شبانه روز آنلاین - {date_str}، ساعت {time_str}"), fill="#cbd5e1", font=font_sub, anchor="ra")
+    dm.line([(70, 190), (width - 70, 190)], fill=(212, 175, 55, 190), width=2)
+
+    cur_y = header_h
+    if hero_image is not None:
+        hx1, hy1, hx2, hy2 = 70, cur_y, width - 70, cur_y + 295
+        hw, hh = hx2 - hx1, hy2 - hy1
+        fitted = ImageOps.fit(hero_image, (hw, hh), method=Image.Resampling.LANCZOS).convert("RGB")
+        mask_h = Image.new("L", (hw, hh), 0)
+        ImageDraw.Draw(mask_h).rounded_rectangle([(0, 0), (hw, hh)], radius=18, fill=255)
+        canvas.paste(fitted, (hx1, hy1), mask_h)
+        ImageDraw.Draw(canvas).rounded_rectangle([(hx1, hy1), (hx2, hy2)], radius=18, outline=(212, 175, 55), width=2)
+        cur_y = hy2 + 25
+
+    line_x = width - 105
+    if len(top5) > 1:
+        ImageDraw.Draw(canvas).line([(line_x, cur_y + 35), (line_x, cur_y + (len(top5) - 1) * row_h + 35)], fill=(212, 175, 55, 160), width=3)
+
+    for idx, (label, title, _) in enumerate(top5):
+        ry = cur_y + idx * row_h
+        ov = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        ImageDraw.Draw(ov).rounded_rectangle([(70, ry), (width - 140, ry + row_h - 18)], radius=16, fill=(15, 23, 42, 220), outline=(212, 175, 55, 90), width=1)
+        canvas = Image.alpha_composite(canvas.convert("RGBA"), ov).convert("RGB")
+        dt = ImageDraw.Draw(canvas)
+        dt.ellipse([line_x - 16, ry + 24, line_x + 16, ry + 56], fill="#ffd700", outline="#070a14", width=3)
+        dt.text((line_x, ry + 40), fa(to_fa_nums(idx + 1)), fill="#070a14", font=font_badge, anchor="mm")
+        dt.text((width - 165, ry + 16), fa(label), fill="#ffd700", font=font_badge, anchor="ra")
+        for l_idx, wline in enumerate(wrap_fa_lines(title, max_chars=66)):
+            dt.text((width - 165, ry + 48 + l_idx * 34), fa(wline), fill="#f8fafc", font=font_item, anchor="ra")
+
+    draw_footer(canvas, width, height, "جمع‌بندی شبانه روز آنلاین - مرور سریع مهم‌ترین خبرهای روز")
+    canvas.save(out_path, "JPEG", quality=96)
+
+
 def send_telegram_message(token: str, chat_id: str, text: str):
     """Send an HTML text message (up to 4096 chars) to Telegram."""
     r = requests.post(
@@ -1888,6 +1984,38 @@ POLL_BANK = [
 ]
 
 
+def _build_smart_topic_poll():
+    """Generate a topic-aware poll from today's hot news if a strong theme matches."""
+    try:
+        stories = fetch_rss_news() or []
+        all_titles = " ".join(s[1] for s in stories if isinstance(s, (tuple, list)) and len(s) > 1)
+    except Exception:
+        all_titles = ""
+
+    topic_polls = [
+        (["طلا", "سکه", "دلار", "ارز"], {
+            "question": "با توجه به نوسانات امروز بازار، پیش‌بینی شما برای روند طلا و دلار در ادامه هفته چیست؟",
+            "options": ["📈 ادامه روند صعودی", "📉 اصلاح و کاهش قیمت", "⚖️ نوسان محدود و ثبات", "🔍 منتظر سیگنال جدید"],
+        }),
+        (["پرسپولیس", "استقلال", "سپاهان", "تراکتور", "فوتبال", "لیگ"], {
+            "question": "به نظر شما جذاب‌ترین اتفاق ورزشی امروز و این هفته فوتبال ایران کدام است؟",
+            "options": ["⚽️ رقابت مدعیان قهرمانی لیگ", "🏆 عملکرد لژیونرها و تیم ملی", "⚖️ حواشی داوری و VAR", "🔥 نقل‌وانتقالات و مربیان"],
+        }),
+        (["هوش مصنوعی", "انویدیا", "مایکروسافت", "آنتروپیک", "فناوری"], {
+            "question": "با سرعت رشد هوش مصنوعی در خبرهای امروز، بیشترین تأثیر آن را در چه بخشی می‌بینید؟",
+            "options": ["💼 بازار کار و مشاغل", "📱 ابزارهای روزمره و آموزش", "🛡 امنیت سایبری و داده", "🚀 اقتصاد و سرمایه‌گذاری"],
+        }),
+        (["خودرو", "بنزین", "مسکن", "بورس"], {
+            "question": "مهم‌ترین دغدغه اقتصادی شما در روزهای اخیر کدام بخش بوده است؟",
+            "options": ["🚗 قیمت خودرو", "📈 وضعیت بورس و سهام", "🏠 هزینه مسکن و اجاره", "🛒 قیمت کالاهای اساسی"],
+        }),
+    ]
+    for keywords, poll_obj in topic_polls:
+        if any(k in all_titles for k in keywords):
+            return poll_obj
+    return None
+
+
 def run_poll(token: str, chat_id: str, dry_run: bool):
     """Send a native interactive Telegram poll and rotate index in poll_state.json."""
     state_path = os.path.join(BASE_DIR, "poll_state.json")
@@ -1899,7 +2027,7 @@ def run_poll(token: str, chat_id: str, dry_run: bool):
         except Exception:
             idx = 0
 
-    poll = POLL_BANK[idx % len(POLL_BANK)]
+    poll = _build_smart_topic_poll() or POLL_BANK[idx % len(POLL_BANK)]
     next_idx = (idx + 1) % len(POLL_BANK)
     with open(state_path, "w", encoding="utf-8") as f:
         json.dump({"next_index": next_idx}, f, ensure_ascii=False, indent=2)
@@ -2379,9 +2507,16 @@ def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: 
         }
         title_fa = titles_map[slot]
         out_img = os.path.join(BASE_DIR, f"output_{slot}.jpg")
-        build_hourly_news_card(stories, title_fa, date_str, time_str, out_img, hero_image=hero_img, hero_title=hero_title)
-        header = f"🗞 <b>{title_fa} | روز آنلاین</b>\n▫️ {date_str}"
-        full_text = _format_full_grouped_news(header, stories)
+        is_nightly_timeline = (slot == "night") or (slot == "hourly" and tehran_dt is not None and tehran_dt.hour >= 23)
+        if is_nightly_timeline:
+            build_daily_timeline_card(stories, date_str, time_str, out_img, hero_image=hero_img)
+            header = f"🌙 <b>۵ رویداد مهم امروز | {date_str}</b>"
+            stories_for_text = stories[:5]
+        else:
+            build_hourly_news_card(stories, title_fa, date_str, time_str, out_img, hero_image=hero_img, hero_title=hero_title)
+            header = f"🗞 <b>{title_fa} | روز آنلاین</b>\n▫️ {date_str}"
+            stories_for_text = stories
+        full_text = _format_full_grouped_news(header, stories_for_text)
         if not dry_run:
             if len(full_text) <= 1020:
                 send_telegram_photo(token, chat_id, out_img, full_text, "👏")
