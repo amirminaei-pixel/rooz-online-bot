@@ -1,0 +1,46 @@
+name: Rooz Online Photo of the Day
+
+on:
+  schedule:
+    # Daily at 18:17 Tehran (14:47 UTC)
+    - cron: '47 14 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  photo-day:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Publish Photo of the Day
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+        run: |
+          python publish.py --mode photo_day
+
+      - name: Save seen_photo_day.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add seen_photo_day.json 2>/dev/null || true
+          if ! git diff --staged --quiet; then
+            git commit -m "Update seen_photo_day.json"
+            git pull --rebase -X theirs origin main
+            git push
+          fi

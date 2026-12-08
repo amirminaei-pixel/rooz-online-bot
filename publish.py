@@ -1908,6 +1908,86 @@ def run_viral_hunter(token: str, admin_chat_id: str, date_str: str, time_str: st
     send_telegram_photo(token, admin_chat_id, out_img, preview_cap, reply_markup=approval_kb)
 
 
+def run_photo_of_the_day(token: str, chat_id: str, date_str: str, time_str: str, dry_run: bool):
+    """Automatically pick one high-resolution journalistic photo story and publish it as Photo of the Day."""
+    seen_path = os.path.join(BASE_DIR, "seen_photo_day.json")
+    seen_list = []
+    if os.path.exists(seen_path):
+        try:
+            with open(seen_path, "r", encoding="utf-8") as f:
+                seen_list = json.load(f).get("seen", [])
+        except Exception:
+            seen_list = []
+    seen_set = set(seen_list)
+
+    photo_feeds = [
+        ("irna", "https://www.irna.ir/rss?tp=1"),
+        ("isna", "https://www.isna.ir/rss?tp=14"),
+        ("mehr", "https://www.mehrnews.com/rss?tp=7"),
+        ("asriran", "https://www.asriran.com/fa/rss/allnews"),
+        ("fararu", "https://fararu.com/fa/rss/allnews"),
+        ("khabaronline", "https://www.khabaronline.ir/rss"),
+        ("digiato", "https://digiato.com/feed"),
+    ]
+    headers = {"User-Agent": "Mozilla/5.0"}
+    candidates = []
+    for agency, url in photo_feeds:
+        try:
+            r = requests.get(url, headers=headers, timeout=10)
+            if r.status_code != 200:
+                continue
+            root = ET.fromstring(r.content)
+            for item in root.findall(".//item")[:10]:
+                title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
+                img_url = extract_rss_image_url(item)
+                desc = re.sub(r"<[^>]+>", "", (item.findtext("description") or "")).strip()
+                combined = f"{title} {desc}".lower()
+                if not title or title in seen_set or link in seen_set:
+                    continue
+                if any(b in combined for b in BLOCKED_KEYWORDS):
+                    continue
+                candidates.append((agency, title, desc, link, img_url))
+        except Exception as exc:
+            print(f"Photo-day RSS error ({url}):", exc)
+
+    chosen = None
+    hero_img = None
+    for agency, title, desc, link, img_url in candidates[:20]:
+        img = fetch_story_image(img_url=img_url, article_url=link, min_width=800, min_height=450)
+        if img is not None:
+            chosen = (agency, title, desc, link)
+            hero_img = img
+            break
+
+    if not chosen or hero_img is None:
+        print("No high-res photo story found for Photo of the Day.")
+        return
+
+    agency, title, desc, link = chosen
+    agency_fa = AGENCY_FA_NAMES.get(agency, agency)
+    short_desc = (desc[:280] + "...") if len(desc) > 280 else desc
+    caption = (
+        f"📸 <b>قاب خبری روز | {title}</b>\n\n"
+        f"<blockquote>{short_desc}</blockquote>\n\n"
+        f"▫️ منبع: {agency_fa} | {date_str}\n\n"
+        f"───────\n"
+        f"روز آنلاین 🆔 @RoozOnlineChannel"
+    )
+    out_img = os.path.join(BASE_DIR, "output_photo_day.jpg")
+    hero_img.save(out_img, "JPEG", quality=95)
+    if dry_run:
+        print("Dry-run photo_day matched:", title, "| source:", agency_fa)
+        return
+
+    send_telegram_photo(token, chat_id, out_img, safe_caption(caption), "❤️")
+    seen_list.append(title)
+    if link:
+        seen_list.append(link)
+    with open(seen_path, "w", encoding="utf-8") as f:
+        json.dump({"seen": seen_list[-80:]}, f, ensure_ascii=False, indent=2)
+
+
 def run_daily_report(token: str, chat_id: str, admin_chat_id: str, date_str: str, time_str: str, dry_run: bool):
     """Send a private nightly growth & status report to the channel admin."""
     if not dry_run and not admin_chat_id:
@@ -2688,7 +2768,7 @@ def run_pulse(token: str, chat_id: str, date_str: str, time_str: str, dry_run: b
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["auto", "morning", "market", "hourly", "midday", "afternoon", "night", "magazine", "alert", "breaking", "viral", "report", "poll", "weekly_chart", "commands", "noon_pulse", "morning_pulse"], default="auto")
+    parser.add_argument("--mode", choices=["auto", "morning", "market", "hourly", "midday", "afternoon", "night", "magazine", "alert", "breaking", "viral", "photo_day", "report", "poll", "weekly_chart", "commands", "noon_pulse", "morning_pulse"], default="auto")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -2718,6 +2798,10 @@ def main():
         run_admin_commands(token, chat_id, admin_chat_id, date_str, time_str, args.dry_run)
         run_catchup(token, chat_id, tehran_dt, today_key, date_str, time_str, args.dry_run)
         run_breaking_watcher(token, chat_id, date_str, time_str, args.dry_run)
+        return
+
+    if mode == "photo_day":
+        run_photo_of_the_day(token, chat_id, date_str, time_str, args.dry_run)
         return
 
     if mode == "viral":
