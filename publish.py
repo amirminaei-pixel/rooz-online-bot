@@ -865,23 +865,9 @@ def fetch_rss_news(per_category: int = 1, exclude_titles: set | None = None, ret
 
 
 def build_visual_magazine(stories, date_str: str, time_str: str, out_path: str):
-    """Build a vertical editorial visual magazine (مجله تصویری روز آنلاین) from top trending stories."""
-    width, height = 1200, 1710
-    canvas = Image.new("RGB", (width, height), color="#070a14")
-    draw = ImageDraw.Draw(canvas)
-    for y in range(height):
-        ratio = y / height
-        draw.line(
-            [(0, y), (width, y)],
-            fill=(int(8 + 10 * ratio), int(12 + 16 * ratio), int(24 + 22 * (1 - ratio))),
-        )
-
-    glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    draw_g = ImageDraw.Draw(glow)
-    draw_g.ellipse([-140, -100, 520, 460], fill=(212, 175, 55, 38))
-    draw_g.ellipse([width - 440, 350, width + 180, 960], fill=(6, 182, 212, 30))
-    draw_g.ellipse([-100, height - 520, 480, height + 100], fill=(59, 130, 246, 26))
-    canvas = Image.alpha_composite(canvas.convert("RGBA"), glow).convert("RGB")
+    """Build a dual-column editorial visual magazine cover (مجله تصویری روز آنلاین)."""
+    width, height = 1200, 1260
+    canvas = _apply_ambient_glow(Image.new("RGB", (width, height), color="#070a14"))
 
     font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 46)
     font_card_title = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 28)
@@ -914,13 +900,20 @@ def build_visual_magazine(stories, date_str: str, time_str: str, out_path: str):
         "ورزش": ("ورزش و فوتبال", (124, 45, 18, 235), (249, 115, 22)),
     }
 
-    card_x1, card_x2 = 70, width - 70
+    col_w = 515
+    col_gap = 30
+    left_x = 70
+    right_x = left_x + col_w + col_gap
     card_y = 220
-    card_h = 212
-    card_gap = 20
+    card_h = 295
+    card_gap = 22
 
     for idx, (label, title, desc) in enumerate(stories[:6]):
-        cy1 = card_y + idx * (card_h + card_gap)
+        row = idx // 2
+        col = idx % 2
+        cx1 = right_x if col == 0 else left_x
+        cx2 = cx1 + col_w
+        cy1 = card_y + row * (card_h + card_gap)
         cy2 = cy1 + card_h
 
         pill_text, pill_bg, pill_border = ("خبر روز", (30, 41, 59, 235), (148, 163, 184))
@@ -932,31 +925,30 @@ def build_visual_magazine(stories, date_str: str, time_str: str, out_path: str):
         ov_c = Image.new("RGBA", (width, height), (0, 0, 0, 0))
         d_c = ImageDraw.Draw(ov_c)
         d_c.rounded_rectangle(
-            [(card_x1, cy1), (card_x2, cy2)],
+            [(cx1, cy1), (cx2, cy2)],
             radius=18,
             fill=(15, 23, 42, 215),
             outline=(212, 175, 55, 95),
             width=1,
         )
-        # Category pill on top-right
-        pw, ph = 250, 40
-        px2, px1 = card_x2 - 24, card_x2 - 24 - pw
+        pw, ph = 240, 40
+        px2, px1 = cx2 - 20, cx2 - 20 - pw
         py1, py2 = cy1 + 18, cy1 + 18 + ph
         d_c.rounded_rectangle([(px1, py1), (px2, py2)], radius=10, fill=pill_bg, outline=pill_border, width=1)
         canvas = Image.alpha_composite(canvas.convert("RGBA"), ov_c).convert("RGB")
 
         d_t = ImageDraw.Draw(canvas)
         d_t.text(((px1 + px2) // 2, py1 + 7), fa(pill_text), fill="#ffffff", font=font_badge, anchor="mt")
-        d_t.text((card_x1 + 28, py1 + 8), fa(f"۰{to_fa_nums(idx + 1)}"), fill="#ffd700", font=font_badge)
+        d_t.text((cx1 + 22, py1 + 8), fa(f"۰{to_fa_nums(idx + 1)}"), fill="#ffd700", font=font_badge)
 
-        title_lines = wrap_fa_lines(title, max_chars=54)
+        title_lines = wrap_fa_lines(title, max_chars=34)
         for l_idx, ln in enumerate(title_lines):
-            d_t.text((card_x2 - 26, cy1 + 72 + l_idx * 42), fa(ln), fill="#f8fafc", font=font_card_title, anchor="ra")
+            d_t.text((cx2 - 22, cy1 + 82 + l_idx * 44), fa(ln), fill="#f8fafc", font=font_card_title, anchor="ra")
 
         clean_desc = (desc or "").replace("\n", " ").strip()
         if clean_desc:
-            desc_short = (clean_desc[:95] + "...") if len(clean_desc) > 95 else clean_desc
-            d_t.text((card_x2 - 26, cy1 + 162), fa(desc_short), fill="#94a3b8", font=font_desc, anchor="ra")
+            desc_short = (clean_desc[:54] + "...") if len(clean_desc) > 54 else clean_desc
+            d_t.text((cx2 - 22, cy1 + 220), fa(desc_short), fill="#94a3b8", font=font_desc, anchor="ra")
 
     draw_footer(canvas, width, height, "مجله تصویری روز آنلاین - گزیده داغ‌ترین اخبار ایران و جهان")
     canvas.save(out_path, "JPEG", quality=96)
