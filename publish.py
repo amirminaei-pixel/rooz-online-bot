@@ -1646,13 +1646,22 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
     headers = {"User-Agent": "Mozilla/5.0"}
 
     seen_list = []
+    last_breaking_ts = 0.0
     is_first_init = not os.path.exists(seen_path)
     if not is_first_init:
         try:
             with open(seen_path, "r", encoding="utf-8") as f:
-                seen_list = json.load(f).get("seen", [])
+                sdata = json.load(f)
+                seen_list = sdata.get("seen", [])
+                last_breaking_ts = float(sdata.get("last_breaking_ts", 0.0) or 0.0)
         except Exception:
             seen_list = []
+
+    now_ts = datetime.datetime.now(datetime.timezone.utc).timestamp()
+    if last_breaking_ts and (now_ts - last_breaking_ts) < 90 * 60:
+        mins_left = int((90 * 60 - (now_ts - last_breaking_ts)) // 60)
+        print(f"Breaking news in cooldown ({mins_left}m remaining). Skipping.")
+        return
 
     seen_set = set(seen_list)
     collected = []
@@ -1693,9 +1702,18 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
                     other_agencies.add(ag)
         return len(other_agencies)
 
+    recent_seen_word_sets = [
+        {w for w in re.findall(r"[\w‌]+", t) if len(w) >= 4}
+        for t in seen_list[-40:]
+        if not str(t).startswith("http")
+    ]
+
     chosen = None
     for cat, agency, title, desc, link, img_url in collected:
         if link in seen_set or title in seen_set:
+            continue
+        t_words = {w for w in re.findall(r"[\w‌]+", title) if len(w) >= 4}
+        if any(len(t_words & sw) >= 3 for sw in recent_seen_word_sets):
             continue
         if any(sk in f"{title} {desc}".lower() for sk in SPORTS_LEAK_KEYWORDS):
             continue
@@ -1717,7 +1735,7 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
     seen_list = seen_list[-150:]
 
     with open(seen_path, "w", encoding="utf-8") as f:
-        json.dump({"seen": seen_list}, f, ensure_ascii=False, indent=2)
+        json.dump({"seen": seen_list, "last_breaking_ts": now_ts if chosen else last_breaking_ts}, f, ensure_ascii=False, indent=2)
 
     if not chosen:
         print("No new breaking headlines found.")
