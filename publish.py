@@ -1988,6 +1988,243 @@ def run_photo_of_the_day(token: str, chat_id: str, date_str: str, time_str: str,
         json.dump({"seen": seen_list[-80:]}, f, ensure_ascii=False, indent=2)
 
 
+def run_quote_of_the_day(token: str, chat_id: str, date_str: str, time_str: str, dry_run: bool):
+    """Build and publish a Quote of the Day visual card from today's top quoted news."""
+    headers = {"User-Agent": "Mozilla/5.0"}
+    feeds = [
+        ("irna", "https://www.irna.ir/rss?tp=5"),
+        ("isna", "https://www.isna.ir/rss?tp=14"),
+        ("mehr", "https://www.mehrnews.com/rss?tp=7"),
+        ("asriran", "https://www.asriran.com/fa/rss/allnews"),
+    ]
+    chosen = None
+    for agency, url in feeds:
+        try:
+            r = requests.get(url, headers=headers, timeout=10)
+            if r.status_code != 200:
+                continue
+            root = ET.fromstring(r.content)
+            for item in root.findall(".//item")[:10]:
+                title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
+                img_url = extract_rss_image_url(item)
+                if not title or (":" not in title and "«" not in title):
+                    continue
+                if any(b in title.lower() for b in BLOCKED_KEYWORDS):
+                    continue
+                chosen = (agency, title, link, img_url)
+                break
+            if chosen:
+                break
+        except Exception:
+            continue
+
+    if not chosen:
+        print("No quote headline found.")
+        return
+
+    agency, title, link, img_url = chosen
+    hero_img = fetch_story_image(img_url=img_url, article_url=link, min_width=600, min_height=340)
+    width, height = 1200, 680
+    canvas = Image.new("RGB", (width, height), "#070a14")
+    if hero_img is not None:
+        bg = ImageOps.fit(hero_img, (width, height), method=Image.Resampling.LANCZOS).convert("RGBA")
+        ov = Image.new("RGBA", (width, height), (7, 10, 20, 205))
+        canvas = Image.alpha_composite(bg, ov).convert("RGB")
+
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 40)
+    font_quote = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 34)
+    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 24)
+    d = ImageDraw.Draw(canvas)
+    d.rounded_rectangle([(50, 45), (width - 50, height - 85)], radius=22, outline=(212, 175, 55), width=2)
+    d.text((width - 85, 75), fa("💬 نقل‌قول روز"), fill="#ffd700", font=font_titr, anchor="ra")
+    d.text((85, 85), fa(date_str), fill="#94a3b8", font=font_sub)
+    d.line([(85, 145), (width - 85, 145)], fill=(212, 175, 55, 160), width=2)
+
+    lines = wrap_fa_lines(title, max_chars=48)
+    qy = 220
+    for ln in lines:
+        d.text((width - 90, qy), fa(ln), fill="#ffffff", font=font_quote, anchor="ra")
+        qy += 64
+
+    agency_fa = AGENCY_FA_NAMES.get(agency, agency)
+    d.text((width - 90, height - 135), fa(f"منبع: {agency_fa}"), fill="#ffd700", font=font_sub, anchor="ra")
+    draw_footer(canvas, width, height, "نقل‌قول برگزیده روز آنلاین")
+    out_img = os.path.join(BASE_DIR, "output_quote.jpg")
+    canvas.save(out_img, "JPEG", quality=95)
+    if dry_run:
+        print("Dry-run quote card generated:", out_img)
+        return
+    cap = f"💬 <b>نقل‌قول روز | {date_str}</b>\n\n«{title}»\n\n▫️ منبع: {agency_fa}\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
+    send_telegram_photo(token, chat_id, out_img, safe_caption(cap), "🔥")
+
+
+def run_stat_of_the_day(token: str, chat_id: str, date_str: str, time_str: str, dry_run: bool):
+    """Build and publish a market comparison infographic card from market_history.json."""
+    hist_path = os.path.join(BASE_DIR, "market_history.json")
+    if not os.path.exists(hist_path):
+        print("No market_history.json for stat card.")
+        return
+    with open(hist_path, "r", encoding="utf-8") as f:
+        hist = json.load(f)
+    keys = sorted(hist.keys())
+    if len(keys) < 2:
+        print("Not enough history days for stat card.")
+        return
+    first_k, last_k = keys[0], keys[-1]
+    first_d, last_d = hist[first_k], hist[last_k]
+    rows = []
+    for k, cur_v in last_d.items():
+        old_v = first_d.get(k, 0)
+        if old_v > 0 and cur_v > 0:
+            pct = ((cur_v - old_v) / old_v) * 100.0
+            rows.append((k, old_v, cur_v, pct))
+    if not rows:
+        return
+
+    width, height = 1100, 760
+    canvas = Image.new("RGB", (width, height), "#070a14")
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 42)
+    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 24)
+    font_item = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 28)
+    d = ImageDraw.Draw(canvas)
+    d.text((width - 60, 50), fa("📊 آمار و مقایسه بازار"), fill="#ffd700", font=font_titr, anchor="ra")
+    d.text((width - 60, 112), fa(f"تغییرات از {to_fa_nums(first_k)} تا {to_fa_nums(last_k)}"), fill="#cbd5e1", font=font_sub, anchor="ra")
+    d.line([(60, 165), (width - 60, 165)], fill="#d4af37", width=2)
+
+    ry = 200
+    for title, old_v, cur_v, pct in rows[:4]:
+        col = (34, 197, 94) if pct > 0 else ((239, 68, 68) if pct < 0 else (148, 163, 184))
+        d.rounded_rectangle([(60, ry), (width - 60, ry + 102)], radius=16, fill=(15, 23, 42), outline=(212, 175, 55, 100), width=1)
+        d.text((width - 85, ry + 26), fa(title), fill="#ffffff", font=font_item, anchor="ra")
+        d.text((85, ry + 26), fa(f"{'+' if pct > 0 else ''}{to_fa_nums(f'{pct:.1f}')}%"), fill=col, font=font_item)
+        d.text((300, ry + 28), fa(f"{to_fa_nums(f'{cur_v:,}')} تومان"), fill="#ffd700", font=font_item)
+        ry += 120
+
+    draw_footer(canvas, width, height, "اینفوگرافیک آماری روز آنلاین")
+    out_img = os.path.join(BASE_DIR, "output_stat.jpg")
+    canvas.save(out_img, "JPEG", quality=95)
+    if dry_run:
+        print("Dry-run stat card generated:", out_img)
+        return
+    cap = f"📊 <b>آمار و مقایسه بازار | {date_str}</b>\n\n▫️ بازه: {to_fa_nums(first_k)} تا {to_fa_nums(last_k)}\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
+    send_telegram_photo(token, chat_id, out_img, safe_caption(cap), "🔥")
+
+
+def run_sports_card(token: str, chat_id: str, date_str: str, time_str: str, dry_run: bool):
+    """Build and publish a dedicated Sports & Football digest card."""
+    headers = {"User-Agent": "Mozilla/5.0"}
+    feeds = [
+        ("isna", "https://www.isna.ir/rss?tp=24"),
+        ("irna", "https://www.irna.ir/rss?tp=14"),
+        ("mehr", "https://www.mehrnews.com/rss?tp=9"),
+        ("varzesh3", "https://www.varzesh3.com/rss/all"),
+    ]
+    headlines = []
+    for _, url in feeds:
+        try:
+            r = requests.get(url, headers=headers, timeout=10)
+            if r.status_code != 200:
+                continue
+            root = ET.fromstring(r.content)
+            for item in root.findall(".//item")[:6]:
+                t = (item.findtext("title") or "").strip()
+                if t and t not in headlines and not any(b in t.lower() for b in BLOCKED_KEYWORDS):
+                    headlines.append(t)
+                if len(headlines) >= 5:
+                    break
+        except Exception:
+            continue
+        if len(headlines) >= 5:
+            break
+
+    if not headlines:
+        print("No sports headlines found.")
+        return
+
+    width, height = 1200, 780
+    canvas = Image.new("RGB", (width, height), "#070a14")
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 44)
+    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 24)
+    font_item = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 28)
+    d = ImageDraw.Draw(canvas)
+    d.text((width - 65, 50), fa("⚽️ بسته ویژه ورزش و فوتبال"), fill="#f97316", font=font_titr, anchor="ra")
+    d.text((width - 65, 114), fa(f"{date_str}، ساعت {time_str}"), fill="#cbd5e1", font=font_sub, anchor="ra")
+    d.line([(65, 165), (width - 65, 165)], fill="#f97316", width=2)
+
+    ry = 200
+    for hl in headlines[:5]:
+        d.rounded_rectangle([(65, ry), (width - 65, ry + 86)], radius=14, fill=(15, 23, 42), outline=(249, 115, 22, 110), width=1)
+        d.ellipse([width - 102, ry + 36, width - 90, ry + 48], fill="#f97316")
+        short_hl = (hl[:62] + "...") if len(hl) > 62 else hl
+        d.text((width - 118, ry + 25), fa(short_hl), fill="#f8fafc", font=font_item, anchor="ra")
+        ry += 100
+
+    draw_footer(canvas, width, height, "پوشش ویژه ورزش و فوتبال روز آنلاین")
+    out_img = os.path.join(BASE_DIR, "output_sports.jpg")
+    canvas.save(out_img, "JPEG", quality=95)
+    if dry_run:
+        print("Dry-run sports card generated:", out_img)
+        return
+    cap = f"⚽️ <b>بسته ویژه ورزش و فوتبال | {date_str}</b>\n\n" + "\n".join(f"▫️ {h}" for h in headlines[:5]) + "\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
+    send_telegram_photo(token, chat_id, out_img, safe_caption(cap), "🔥")
+
+
+def run_weekend_weather(token: str, chat_id: str, date_str: str, dry_run: bool):
+    """Build and publish a Weekend Weather card for major Iranian cities."""
+    cities = [
+        ("تهران", 35.6892, 51.3890),
+        ("مشهد", 36.2605, 59.6168),
+        ("اصفهان", 32.6546, 51.6680),
+        ("شیراز", 29.5918, 52.5837),
+        ("تبریز", 38.0962, 46.2738),
+        ("کیش", 26.5578, 53.9801),
+    ]
+    rows = []
+    for name, lat, lon in cities:
+        try:
+            r = requests.get(
+                "https://api.open-meteo.com/v1/forecast",
+                params={"latitude": lat, "longitude": lon, "daily": "temperature_2m_max,temperature_2m_min", "timezone": "Asia/Tehran", "forecast_days": 2},
+                timeout=8,
+            ).json()
+            daily = r.get("daily", {})
+            tmax = round(daily["temperature_2m_max"][1])
+            tmin = round(daily["temperature_2m_min"][1])
+            rows.append((name, tmin, tmax))
+        except Exception:
+            continue
+    if not rows:
+        print("No weekend weather fetched.")
+        return
+
+    width, height = 1100, 820
+    canvas = Image.new("RGB", (width, height), "#070a14")
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 42)
+    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 24)
+    font_item = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 28)
+    d = ImageDraw.Draw(canvas)
+    d.text((width - 60, 50), fa("🌤 هوای آخر هفته کلان‌شهرها"), fill="#38bdf8", font=font_titr, anchor="ra")
+    d.text((width - 60, 112), fa(f"پیش‌بینی فردا | {date_str}"), fill="#cbd5e1", font=font_sub, anchor="ra")
+    d.line([(60, 165), (width - 60, 165)], fill="#38bdf8", width=2)
+
+    ry = 195
+    for name, tmin, tmax in rows:
+        d.rounded_rectangle([(60, ry), (width - 60, ry + 82)], radius=14, fill=(15, 23, 42), outline=(56, 189, 248, 100), width=1)
+        d.text((width - 85, ry + 22), fa(name), fill="#ffffff", font=font_item, anchor="ra")
+        d.text((85, ry + 22), fa(f"کمینه {to_fa_nums(tmin)}°  |  بیشینه {to_fa_nums(tmax)}°"), fill="#38bdf8", font=font_item)
+        ry += 94
+
+    draw_footer(canvas, width, height, "پیش‌بینی هوای آخر هفته روز آنلاین")
+    out_img = os.path.join(BASE_DIR, "output_weather.jpg")
+    canvas.save(out_img, "JPEG", quality=95)
+    if dry_run:
+        print("Dry-run weekend weather card generated:", out_img)
+        return
+    cap = f"🌤 <b>هوای آخر هفته کلان‌شهرها | {date_str}</b>\n\n" + "\n".join(f"▫️ {n}: کمینه {to_fa_nums(mn)}° / بیشینه {to_fa_nums(mx)}°" for n, mn, mx in rows) + "\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
+    send_telegram_photo(token, chat_id, out_img, safe_caption(cap), "❤️")
+
+
 def run_daily_report(token: str, chat_id: str, admin_chat_id: str, date_str: str, time_str: str, dry_run: bool):
     """Send a private nightly growth & status report to the channel admin."""
     if not dry_run and not admin_chat_id:
@@ -2768,7 +3005,7 @@ def run_pulse(token: str, chat_id: str, date_str: str, time_str: str, dry_run: b
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["auto", "morning", "market", "hourly", "midday", "afternoon", "night", "magazine", "alert", "breaking", "viral", "photo_day", "report", "poll", "weekly_chart", "commands", "noon_pulse", "morning_pulse"], default="auto")
+    parser.add_argument("--mode", choices=["auto", "morning", "market", "hourly", "midday", "afternoon", "night", "magazine", "alert", "breaking", "viral", "photo_day", "quote", "stat_card", "sports_card", "weekend_weather", "report", "poll", "weekly_chart", "commands", "noon_pulse", "morning_pulse"], default="auto")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -2802,6 +3039,22 @@ def main():
 
     if mode == "photo_day":
         run_photo_of_the_day(token, chat_id, date_str, time_str, args.dry_run)
+        return
+
+    if mode == "quote":
+        run_quote_of_the_day(token, chat_id, date_str, time_str, args.dry_run)
+        return
+
+    if mode == "stat_card":
+        run_stat_of_the_day(token, chat_id, date_str, time_str, args.dry_run)
+        return
+
+    if mode == "sports_card":
+        run_sports_card(token, chat_id, date_str, time_str, args.dry_run)
+        return
+
+    if mode == "weekend_weather":
+        run_weekend_weather(token, chat_id, date_str, args.dry_run)
         return
 
     if mode == "viral":

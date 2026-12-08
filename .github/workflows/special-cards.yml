@@ -1,0 +1,66 @@
+name: Rooz Online Special Visual Cards
+
+on:
+  schedule:
+    # Quote of the Day: 15:17 Tehran (11:47 UTC)
+    - cron: '47 11 * * *'
+    # Market Stat Infographic: 19:17 Tehran (15:47 UTC)
+    - cron: '47 15 * * *'
+    # Sports & Football Digest: 22:17 Tehran (18:47 UTC)
+    - cron: '47 18 * * *'
+    # Weekend Weather (Thursdays): 11:17 Tehran (07:47 UTC)
+    - cron: '47 7 * * 4'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'نوع کارت ویژه'
+        required: true
+        default: 'quote'
+        type: choice
+        options:
+          - quote
+          - stat_card
+          - sports_card
+          - weekend_weather
+
+permissions:
+  contents: write
+
+jobs:
+  special-card:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run Special Visual Card
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            MODE="${{ github.event.inputs.mode }}"
+          else
+            HR=$(TZ="Asia/Tehran" date +%H)
+            if [ "$HR" -eq 11 ]; then
+              MODE="weekend_weather"
+            elif [ "$HR" -eq 15 ]; then
+              MODE="quote"
+            elif [ "$HR" -eq 19 ]; then
+              MODE="stat_card"
+            else
+              MODE="sports_card"
+            fi
+          fi
+          python publish.py --mode "$MODE"
