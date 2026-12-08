@@ -2059,6 +2059,17 @@ def run_quote_of_the_day(token: str, chat_id: str, date_str: str, time_str: str,
     send_telegram_photo(token, chat_id, out_img, safe_caption(cap), "🔥")
 
 
+def _apply_ambient_glow(canvas, primary_rgba=(212, 175, 55, 38), secondary_rgba=(59, 130, 246, 28)):
+    """Apply soft obsidian ambient glow lighting to any card canvas."""
+    w, h = canvas.size
+    glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    dg = ImageDraw.Draw(glow)
+    dg.ellipse([-120, -100, 480, 420], fill=primary_rgba)
+    dg.ellipse([w - 420, h - 420, w + 140, h + 120], fill=secondary_rgba)
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=90))
+    return Image.alpha_composite(canvas.convert("RGBA"), glow).convert("RGB")
+
+
 def run_stat_of_the_day(token: str, chat_id: str, date_str: str, time_str: str, dry_run: bool):
     """Build and publish a market comparison infographic card from market_history.json."""
     hist_path = os.path.join(BASE_DIR, "market_history.json")
@@ -2083,7 +2094,7 @@ def run_stat_of_the_day(token: str, chat_id: str, date_str: str, time_str: str, 
         return
 
     width, height = 1100, 760
-    canvas = Image.new("RGB", (width, height), "#070a14")
+    canvas = _apply_ambient_glow(Image.new("RGB", (width, height), "#070a14"))
     font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 42)
     font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 24)
     font_item = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 28)
@@ -2143,7 +2154,7 @@ def run_sports_card(token: str, chat_id: str, date_str: str, time_str: str, dry_
         return
 
     width, height = 1200, 780
-    canvas = Image.new("RGB", (width, height), "#070a14")
+    canvas = _apply_ambient_glow(Image.new("RGB", (width, height), "#070a14"), primary_rgba=(249, 115, 22, 42), secondary_rgba=(212, 175, 55, 28))
     font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 44)
     font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 24)
     font_item = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 28)
@@ -2199,7 +2210,7 @@ def run_weekend_weather(token: str, chat_id: str, date_str: str, dry_run: bool):
         return
 
     width, height = 1100, 820
-    canvas = Image.new("RGB", (width, height), "#070a14")
+    canvas = _apply_ambient_glow(Image.new("RGB", (width, height), "#070a14"), primary_rgba=(56, 189, 248, 42), secondary_rgba=(212, 175, 55, 26))
     font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 42)
     font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 24)
     font_item = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 28)
