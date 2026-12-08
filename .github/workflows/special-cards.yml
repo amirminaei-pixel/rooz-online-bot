@@ -10,6 +10,8 @@ on:
     - cron: '47 18 * * *'
     # Weekend Weather (Thursdays): 11:17 Tehran (07:47 UTC)
     - cron: '47 7 * * 4'
+    # Motion Market Reel: 13:17 Tehran (09:47 UTC)
+    - cron: '47 9 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -22,6 +24,7 @@ on:
           - stat_card
           - sports_card
           - weekend_weather
+          - motion_reel
 
 permissions:
   contents: write
@@ -55,6 +58,8 @@ jobs:
             HR=$(TZ="Asia/Tehran" date +%H)
             if [ "$HR" -eq 11 ]; then
               MODE="weekend_weather"
+            elif [ "$HR" -eq 13 ]; then
+              MODE="motion_reel"
             elif [ "$HR" -eq 15 ]; then
               MODE="quote"
             elif [ "$HR" -eq 19 ]; then

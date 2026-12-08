@@ -2225,6 +2225,76 @@ def run_weekend_weather(token: str, chat_id: str, date_str: str, dry_run: bool):
     send_telegram_photo(token, chat_id, out_img, safe_caption(cap), "❤️")
 
 
+def send_telegram_animation(token: str, chat_id: str, gif_path: str, caption: str):
+    """Send an animated GIF (autoplay motion card) to Telegram."""
+    with open(gif_path, "rb") as f:
+        r = requests.post(
+            f"https://api.telegram.org/bot{token}/sendAnimation",
+            data={"chat_id": chat_id, "caption": caption, "parse_mode": "HTML"},
+            files={"animation": f},
+            timeout=30,
+        )
+    res = r.json()
+    print("Telegram sendAnimation:", res.get("ok"))
+    return res
+
+
+def run_motion_reel(token: str, chat_id: str, date_str: str, time_str: str, dry_run: bool):
+    """Build and publish a 5-second animated motion-graphic market reel (GIF)."""
+    items = fetch_market_items()
+    if not items:
+        print("No market items for motion reel.")
+        return
+
+    tracked = [it for it in items if it["title"] in ("طلای ۱۸ عیار", "سکه طرح جدید (امامی)", "دلار آزاد تهران", "تتر دیجیتال")][:4]
+    if not tracked:
+        tracked = items[:4]
+
+    width, height = 960, 620
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 36)
+    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 20)
+    font_item = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 26)
+    font_num = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 28)
+
+    frames = []
+    total_frames = 16
+    for f_idx in range(total_frames):
+        canvas = Image.new("RGB", (width, height), "#070a14")
+        d = ImageDraw.Draw(canvas)
+        # Pulsing LIVE dot
+        pulse_r = 8 if f_idx % 2 == 0 else 5
+        d.ellipse([70 - pulse_r, 56 - pulse_r, 70 + pulse_r, 56 + pulse_r], fill="#ef4444")
+        d.text((90, 42), "LIVE", fill="#ef4444", font=font_sub)
+        d.text((width - 55, 38), fa("⚡ نبض لحظه‌ای بازار"), fill="#ffd700", font=font_titr, anchor="ra")
+        d.text((width - 55, 92), fa(f"{date_str} | ساعت {time_str}"), fill="#94a3b8", font=font_sub, anchor="ra")
+        d.line([(55, 136), (width - 55, 136)], fill="#d4af37", width=2)
+
+        visible_count = min(len(tracked), 1 + f_idx // 2)
+        ry = 162
+        for idx in range(visible_count):
+            it = tracked[idx]
+            is_new = (idx == visible_count - 1 and f_idx < 8)
+            border = (255, 215, 0) if is_new else (50, 75, 120)
+            d.rounded_rectangle([(55, ry), (width - 55, ry + 86)], radius=14, fill=(15, 23, 42), outline=border, width=2 if is_new else 1)
+            col = (34, 197, 94) if it["trend"] == "up" else ((239, 68, 68) if it["trend"] == "down" else (148, 163, 184))
+            d.text((width - 80, ry + 24), fa(it["title"]), fill="#ffffff", font=font_item, anchor="ra")
+            d.text((80, ry + 22), fa(f"{it['price']} {it['unit']}"), fill="#ffd700", font=font_num)
+            d.text((370, ry + 26), fa(it["change"]), fill=col, font=font_sub)
+            ry += 102
+
+        draw_footer(canvas, width, height, "موشن‌گرافیک لحظه‌ای روز آنلاین")
+        frames.append(canvas.convert("P", palette=Image.Palette.ADAPTIVE))
+
+    out_gif = os.path.join(BASE_DIR, "output_motion.gif")
+    frames[0].save(out_gif, save_all=True, append_images=frames[1:], duration=280, loop=0, optimize=True)
+    if dry_run:
+        print("Dry-run motion reel generated:", out_gif)
+        return
+
+    cap = f"⚡ <b>موشن‌گرافیک نبض بازار | {date_str}</b>\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
+    send_telegram_animation(token, chat_id, out_gif, safe_caption(cap))
+
+
 def run_daily_report(token: str, chat_id: str, admin_chat_id: str, date_str: str, time_str: str, dry_run: bool):
     """Send a private nightly growth & status report to the channel admin."""
     if not dry_run and not admin_chat_id:
@@ -3005,7 +3075,7 @@ def run_pulse(token: str, chat_id: str, date_str: str, time_str: str, dry_run: b
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["auto", "morning", "market", "hourly", "midday", "afternoon", "night", "magazine", "alert", "breaking", "viral", "photo_day", "quote", "stat_card", "sports_card", "weekend_weather", "report", "poll", "weekly_chart", "commands", "noon_pulse", "morning_pulse"], default="auto")
+    parser.add_argument("--mode", choices=["auto", "morning", "market", "hourly", "midday", "afternoon", "night", "magazine", "alert", "breaking", "viral", "photo_day", "quote", "stat_card", "sports_card", "weekend_weather", "motion_reel", "report", "poll", "weekly_chart", "commands", "noon_pulse", "morning_pulse"], default="auto")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -3055,6 +3125,10 @@ def main():
 
     if mode == "weekend_weather":
         run_weekend_weather(token, chat_id, date_str, args.dry_run)
+        return
+
+    if mode == "motion_reel":
+        run_motion_reel(token, chat_id, date_str, time_str, args.dry_run)
         return
 
     if mode == "viral":
