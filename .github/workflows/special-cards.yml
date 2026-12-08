@@ -56,13 +56,13 @@ jobs:
             MODE="${{ github.event.inputs.mode }}"
           else
             HR=$(TZ="Asia/Tehran" date +%H)
-            if [ "$HR" -eq 11 ]; then
+            if [ "$HR" -ge 11 ] && [ "$HR" -le 12 ]; then
               MODE="weekend_weather"
-            elif [ "$HR" -eq 13 ]; then
+            elif [ "$HR" -ge 13 ] && [ "$HR" -le 14 ]; then
               MODE="motion_reel"
-            elif [ "$HR" -eq 15 ]; then
+            elif [ "$HR" -ge 15 ] && [ "$HR" -le 17 ]; then
               MODE="quote"
-            elif [ "$HR" -eq 19 ]; then
+            elif [ "$HR" -ge 18 ] && [ "$HR" -le 20 ]; then
               MODE="stat_card"
             else
               MODE="sports_card"

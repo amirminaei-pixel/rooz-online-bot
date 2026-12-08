@@ -1228,25 +1228,40 @@ def safe_caption(caption: str, max_len: int = 1020) -> str:
 
 
 def send_telegram_photo(token, chat_id, photo_path, caption, emoji="🔥", reply_markup=None):
+    import time
     data = {"chat_id": chat_id, "caption": caption, "parse_mode": "HTML"}
     if reply_markup:
         data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False)
-    with open(photo_path, "rb") as f:
-        r = requests.post(
-            f"https://api.telegram.org/bot{token}/sendPhoto",
-            data=data,
-            files={"photo": f},
-            timeout=25,
-        )
-    res = r.json()
+    res = {}
+    for attempt in range(3):
+        try:
+            with open(photo_path, "rb") as f:
+                r = requests.post(
+                    f"https://api.telegram.org/bot{token}/sendPhoto",
+                    data=data,
+                    files={"photo": f},
+                    timeout=30,
+                )
+            res = r.json()
+            break
+        except Exception as exc:
+            print(f"Telegram sendPhoto retry {attempt + 1}/3:", exc)
+            if attempt < 2:
+                time.sleep(3)
+            else:
+                raise
     print("Telegram sendPhoto:", res.get("ok"), res.get("description", ""))
     if res.get("ok"):
-        msg_id = res["result"]["message_id"]
-        requests.post(
-            f"https://api.telegram.org/bot{token}/setMessageReaction",
-            json={"chat_id": chat_id, "message_id": msg_id, "reaction": [{"type": "emoji", "emoji": emoji}]},
-            timeout=10,
-        )
+        try:
+            msg_id = res["result"]["message_id"]
+            requests.post(
+                f"https://api.telegram.org/bot{token}/setMessageReaction",
+                json={"chat_id": chat_id, "message_id": msg_id, "reaction": [{"type": "emoji", "emoji": emoji}]},
+                timeout=10,
+            )
+        except Exception:
+            pass
+    return res
 
 
 def fetch_morning_data():
