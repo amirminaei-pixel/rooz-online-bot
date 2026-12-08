@@ -1714,8 +1714,9 @@ def run_breaking_watcher(token: str, chat_id: str, date_str: str, time_str: str,
             continue
         has_urgent_kw = any(k in title for k in BREAKING_KEYWORDS)
         is_explicit_fouri = title.startswith(("فوری", "خبر فوری")) or "فوری |" in title or "فوری:" in title or "فوری/" in title
+        is_public_emergency = any(k in title for k in ("تعطیل", "تعطیلی", "زلزله", "آلودگی هوا"))
         corroborated = count_agency_corroboration(title, agency) >= 1
-        if is_explicit_fouri or (has_urgent_kw and corroborated):
+        if is_explicit_fouri or is_public_emergency or (has_urgent_kw and corroborated):
             chosen = (cat, title, desc, link, img_url)
             break
 

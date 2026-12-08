@@ -2,8 +2,8 @@ name: Rooz Online Breaking News Watcher
 
 on:
   schedule:
-    # Runs at :13 and :43 every hour (off-peak, offset from price-alert)
-    - cron: '13,43 * * * *'
+    # Runs every 15 minutes for fast breaking news detection
+    - cron: '*/15 * * * *'
   workflow_dispatch:
 
 permissions:
