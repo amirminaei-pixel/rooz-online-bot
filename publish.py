@@ -970,19 +970,19 @@ def build_hourly_news_card(stories, title_fa: str, date_str: str, time_str: str,
         if label not in seen_labels:
             seen_labels[label] = []
             grouped.append((label, seen_labels[label]))
-        seen_labels[label].append(wrap_fa_lines(title, max_chars=74))
+        seen_labels[label].append(wrap_fa_lines(title, max_chars=58))
 
     width = 1200
     card_gap = 18
     header_h = 215
     hero_block_h = 370 if hero_image is not None else 0
     footer_h = 95
-    line_h = 34
-    item_gap = 12
+    line_h = 42
+    item_gap = 16
     cat_heights = []
     for _, wrapped_items in grouped:
         content_h = sum(len(wlines) * line_h + item_gap for wlines in wrapped_items)
-        cat_heights.append(74 + content_h + 10)
+        cat_heights.append(80 + content_h + 10)
     height = header_h + hero_block_h + sum(cat_heights) + max(0, len(grouped) - 1) * card_gap + footer_h
 
     canvas = Image.new("RGB", (width, height), color="#070a14")
@@ -1002,10 +1002,10 @@ def build_hourly_news_card(stories, title_fa: str, date_str: str, time_str: str,
     glow = glow.filter(ImageFilter.GaussianBlur(radius=90))
     canvas = Image.alpha_composite(canvas.convert("RGBA"), glow).convert("RGB")
 
-    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 44)
-    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 23)
-    font_badge = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 22)
-    font_item = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 24)
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 48)
+    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 26)
+    font_badge = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 25)
+    font_item = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 30)
 
     if os.path.exists(LOGO_PATH):
         logo_size = 116
@@ -1079,7 +1079,7 @@ def build_hourly_news_card(stories, title_fa: str, date_str: str, time_str: str,
             outline=(212, 175, 55, 95),
             width=1,
         )
-        pw, ph = 260, 40
+        pw, ph = 285, 44
         px2, px1 = card_x2 - 24, card_x2 - 24 - pw
         py1, py2 = cy1 + 16, cy1 + 16 + ph
         d_c.rounded_rectangle([(px1, py1), (px2, py2)], radius=10, fill=pill_bg, outline=pill_border, width=1)
@@ -1089,9 +1089,9 @@ def build_hourly_news_card(stories, title_fa: str, date_str: str, time_str: str,
         d_t.text(((px1 + px2) // 2, py1 + 7), fa(pill_text), fill="#ffffff", font=font_badge, anchor="mt")
         d_t.text((card_x1 + 28, py1 + 8), fa(f"{to_fa_nums(len(items))} خبر"), fill="#ffd700", font=font_badge)
 
-        iy = cy1 + 74
+        iy = cy1 + 80
         for wlines in items:
-            d_t.ellipse([card_x2 - 42, iy + 11, card_x2 - 32, iy + 21], fill="#ffd700")
+            d_t.ellipse([card_x2 - 42, iy + 14, card_x2 - 32, iy + 24], fill="#ffd700")
             for wline in wlines:
                 d_t.text((card_x2 - 58, iy), fa(wline), fill="#f8fafc", font=font_item, anchor="ra")
                 iy += line_h
