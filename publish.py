@@ -1095,6 +1095,83 @@ def build_hourly_news_card(stories, title_fa: str, date_str: str, time_str: str,
     canvas.save(out_path, "JPEG", quality=96)
 
 
+def build_domain_news_card(label: str, titles: list, title_fa: str, date_str: str, time_str: str, out_path: str, hero_image=None):
+    """Build a dedicated, large-font editorial card for a single news domain."""
+    cat_styles = {
+        "دیپلماسی": ("دیپلماسی و سیاست", (30, 58, 138, 240), (59, 130, 246), (59, 130, 246, 42)),
+        "اقتصاد": ("اقتصاد و بازار", (14, 76, 50, 240), (34, 197, 94), (34, 197, 94, 42)),
+        "فناوری": ("فناوری و هوش مصنوعی", (15, 82, 102, 240), (6, 182, 212), (6, 182, 212, 42)),
+        "بین‌الملل": ("رویدادهای جهان", (76, 29, 149, 240), (168, 85, 247), (168, 85, 247, 42)),
+        "حوادث": ("حوادث و هشدار", (127, 29, 29, 240), (239, 68, 68), (239, 68, 68, 42)),
+        "ورزش": ("ورزش و فوتبال", (124, 45, 18, 240), (249, 115, 22), (249, 115, 22, 42)),
+    }
+    pill_text, pill_bg, pill_border, glow_col = ("خبر روز", (30, 41, 59, 240), (148, 163, 184), (212, 175, 55, 38))
+    for k, v in cat_styles.items():
+        if k in label:
+            pill_text, pill_bg, pill_border, glow_col = v
+            break
+
+    wrapped_items = [wrap_fa_lines(t, max_chars=46) for t in titles[:3]]
+    line_h = 48
+    item_gap = 22
+    content_h = sum(len(wl) * line_h + item_gap for wl in wrapped_items)
+    width = 1200
+    height = max(680, 250 + content_h + 110)
+
+    canvas = Image.new("RGB", (width, height), "#070a14")
+    if hero_image is not None:
+        bg = ImageOps.fit(hero_image, (width, height), method=Image.Resampling.LANCZOS).convert("RGBA")
+        ov = Image.new("RGBA", (width, height), (7, 10, 20, 215))
+        canvas = Image.alpha_composite(bg, ov).convert("RGB")
+    canvas = _apply_ambient_glow(canvas, primary_rgba=glow_col, secondary_rgba=(212, 175, 55, 32))
+
+    font_titr = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-ExtraBold.ttf"), 42)
+    font_sub = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Regular.ttf"), 24)
+    font_badge = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 28)
+    font_item = ImageFont.truetype(os.path.join(FONTS_DIR, "Vazirmatn-Bold.ttf"), 34)
+
+    if os.path.exists(LOGO_PATH):
+        logo_size = 96
+        logo = Image.open(LOGO_PATH).convert("RGBA").resize((logo_size, logo_size), Image.Resampling.LANCZOS)
+        mask = Image.new("L", (logo_size, logo_size), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, logo_size, logo_size), fill=255)
+        logo_circ = Image.new("RGBA", (logo_size, logo_size), (0, 0, 0, 0))
+        logo_circ.paste(logo, (0, 0), mask)
+        ImageDraw.Draw(logo_circ).ellipse((2, 2, logo_size - 4, logo_size - 4), outline=(212, 175, 55, 240), width=3)
+        canvas.paste(logo_circ, (65, 42), logo_circ)
+
+    dm = ImageDraw.Draw(canvas)
+    dm.text((width - 65, 44), fa(title_fa), fill="#ffd700", font=font_titr, anchor="ra")
+    dm.text((width - 65, 104), fa(f"{date_str}، ساعت {time_str}"), fill="#cbd5e1", font=font_sub, anchor="ra")
+    dm.line([(65, 156), (width - 65, 156)], fill=(212, 175, 55, 180), width=2)
+
+    # Domain box container
+    bx1, by1, bx2, by2 = 65, 182, width - 65, height - 92
+    ov_b = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    db = ImageDraw.Draw(ov_b)
+    db.rounded_rectangle([(bx1, by1), (bx2, by2)], radius=20, fill=(15, 23, 42, 220), outline=pill_border, width=2)
+    pw, ph = 330, 50
+    px2, px1 = bx2 - 24, bx2 - 24 - pw
+    py1, py2 = by1 + 20, by1 + 20 + ph
+    db.rounded_rectangle([(px1, py1), (px2, py2)], radius=12, fill=pill_bg, outline=pill_border, width=1)
+    canvas = Image.alpha_composite(canvas.convert("RGBA"), ov_b).convert("RGB")
+
+    dt = ImageDraw.Draw(canvas)
+    dt.text(((px1 + px2) // 2, py1 + 7), fa(pill_text), fill="#ffffff", font=font_badge, anchor="mt")
+    dt.text((bx1 + 28, py1 + 9), fa(f"{to_fa_nums(len(titles[:3]))} خبر برگزیده"), fill="#ffd700", font=font_sub)
+
+    iy = by1 + 96
+    for wl in wrapped_items:
+        dt.ellipse([bx2 - 44, iy + 16, bx2 - 32, iy + 28], fill=pill_border)
+        for line in wl:
+            dt.text((bx2 - 60, iy), fa(line), fill="#f8fafc", font=font_item, anchor="ra")
+            iy += line_h
+        iy += item_gap
+
+    draw_footer(canvas, width, height, f"بخش {pill_text} - روز آنلاین")
+    canvas.save(out_path, "JPEG", quality=96)
+
+
 def _format_full_grouped_news(header: str, stories: list, max_len: int = 4000) -> str:
     """Format complete untruncated multi-item per-category stories with summaries (up to Telegram's 4096-char limit)."""
     footer = "\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
@@ -1196,6 +1273,48 @@ def build_daily_timeline_card(stories, date_str: str, time_str: str, out_path: s
 
     draw_footer(canvas, width, height, "جمع‌بندی شبانه روز آنلاین - مرور سریع مهم‌ترین خبرهای روز")
     canvas.save(out_path, "JPEG", quality=96)
+
+
+def send_telegram_media_group(token: str, chat_id: str, photo_paths: list, caption: str):
+    """Send up to 10 separate visual cards together as a single Telegram album."""
+    import time
+    media = []
+    files = {}
+    for idx, p in enumerate(photo_paths[:10]):
+        key = f"photo{idx}"
+        entry = {"type": "photo", "media": f"attach://{key}"}
+        if idx == 0 and caption:
+            entry["caption"] = caption
+            entry["parse_mode"] = "HTML"
+        media.append(entry)
+    for attempt in range(3):
+        opened = []
+        try:
+            for idx, p in enumerate(photo_paths[:10]):
+                f = open(p, "rb")
+                opened.append(f)
+                files[f"photo{idx}"] = f
+            r = requests.post(
+                f"https://api.telegram.org/bot{token}/sendMediaGroup",
+                data={"chat_id": chat_id, "media": json.dumps(media, ensure_ascii=False)},
+                files=files,
+                timeout=45,
+            )
+            res = r.json()
+            print("Telegram sendMediaGroup:", res.get("ok"), res.get("description", ""))
+            return res
+        except Exception as exc:
+            print(f"Telegram sendMediaGroup retry {attempt + 1}/3:", exc)
+            if attempt < 2:
+                time.sleep(3)
+            else:
+                raise
+        finally:
+            for f in opened:
+                try:
+                    f.close()
+                except Exception:
+                    pass
 
 
 def send_telegram_message(token: str, chat_id: str, text: str):
@@ -2936,24 +3055,53 @@ def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: 
             build_daily_timeline_card(stories, date_str, time_str, out_img, hero_image=hero_img)
             header = f"🌙 <b>۵ رویداد مهم امروز | {date_str}</b>"
             stories_for_text = stories[:5]
-        else:
-            build_hourly_news_card(stories, title_fa, date_str, time_str, out_img, hero_image=hero_img, hero_title=hero_title)
-            header = f"🗞 <b>{title_fa} | روز آنلاین</b>\n▫️ {date_str}"
-            stories_for_text = stories
-        full_text = _format_full_grouped_news(header, stories_for_text)
+            full_text = _format_full_grouped_news(header, stories_for_text)
+            if not dry_run:
+                if len(full_text) <= 1020:
+                    send_telegram_photo(token, chat_id, out_img, full_text, "👏")
+                else:
+                    photo_cap = f"{header}\n\n📌 مشروح کامل خبرهای این ساعت در پیام بعدی 👇\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
+                    send_telegram_photo(token, chat_id, out_img, photo_cap, "👏")
+                    send_telegram_message(token, chat_id, full_text)
+                mark_daily_posted(today_key, log_key)
+                updated_seen = (seen_hourly + [t for _, t, _ in stories])[-150:]
+                with open(seen_hourly_path, "w", encoding="utf-8") as f:
+                    json.dump({"seen": updated_seen}, f, ensure_ascii=False, indent=2)
+            else:
+                print(f"Dry-run {slot} timeline generated:", out_img)
+            return True
+
+        # Build a separate large-font visual card for each news domain
+        grouped_domains = []
+        seen_lbls = {}
+        for lbl, ttl, _ in stories:
+            if lbl not in seen_lbls:
+                seen_lbls[lbl] = []
+                grouped_domains.append((lbl, seen_lbls[lbl]))
+            seen_lbls[lbl].append(ttl)
+
+        domain_cards = []
+        for d_idx, (lbl, ttls) in enumerate(grouped_domains):
+            card_path = os.path.join(BASE_DIR, f"output_{slot}_{d_idx}.jpg")
+            card_hero = hero_img if d_idx == 0 else None
+            build_domain_news_card(lbl, ttls, title_fa, date_str, time_str, card_path, hero_image=card_hero)
+            domain_cards.append(card_path)
+
+        header = f"🗞 <b>{title_fa} | روز آنلاین</b>\n▫️ {date_str}"
+        full_text = _format_full_grouped_news(header, stories)
         if not dry_run:
             if len(full_text) <= 1020:
-                send_telegram_photo(token, chat_id, out_img, full_text, "👏")
+                send_telegram_media_group(token, chat_id, domain_cards, full_text)
             else:
-                photo_cap = f"{header}\n\n📌 مشروح کامل خبرهای این ساعت در پیام بعدی 👇\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
-                send_telegram_photo(token, chat_id, out_img, photo_cap, "👏")
+                album_cap = f"{header}\n\n📌 مشروح کامل خبرهای هر حوزه در پیام بعدی 👇\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
+                send_telegram_media_group(token, chat_id, domain_cards, album_cap)
                 send_telegram_message(token, chat_id, full_text)
             mark_daily_posted(today_key, log_key)
             updated_seen = (seen_hourly + [t for _, t, _ in stories])[-150:]
             with open(seen_hourly_path, "w", encoding="utf-8") as f:
                 json.dump({"seen": updated_seen}, f, ensure_ascii=False, indent=2)
         else:
-            print(f"Dry-run {slot} generated:", out_img)
+            print(f"Dry-run {slot} domain cards generated ({len(domain_cards)}):", domain_cards)
         return True
 
     return False
