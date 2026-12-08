@@ -3088,14 +3088,14 @@ def publish_slot(slot: str, token: str, chat_id: str, today_key: str, date_str: 
             domain_cards.append(card_path)
 
         header = f"🗞 <b>{title_fa} | روز آنلاین</b>\n▫️ {date_str}"
-        full_text = _format_full_grouped_news(header, stories)
         if not dry_run:
-            if len(full_text) <= 1020:
-                send_telegram_media_group(token, chat_id, domain_cards, full_text)
-            else:
-                album_cap = f"{header}\n\n📌 مشروح کامل خبرهای هر حوزه در پیام بعدی 👇\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
-                send_telegram_media_group(token, chat_id, domain_cards, album_cap)
-                send_telegram_message(token, chat_id, full_text)
+            album_cap = f"{header}\n\n📌 مشروح خبرهای هر حوزه به‌صورت مجزا در پیام‌های بعدی 👇\n\n───────\nروز آنلاین 🆔 @RoozOnlineChannel"
+            send_telegram_media_group(token, chat_id, domain_cards, safe_caption(album_cap))
+            for lbl, _ in grouped_domains:
+                dom_stories = [s for s in stories if s[0] == lbl]
+                dom_header = f"🗞 <b>{lbl} | {title_fa}</b>\n▫️ {date_str}"
+                dom_text = _format_full_grouped_news(dom_header, dom_stories)
+                send_telegram_message(token, chat_id, dom_text)
             mark_daily_posted(today_key, log_key)
             updated_seen = (seen_hourly + [t for _, t, _ in stories])[-150:]
             with open(seen_hourly_path, "w", encoding="utf-8") as f:
