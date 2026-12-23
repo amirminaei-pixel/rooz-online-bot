@@ -15,7 +15,7 @@
      `Settings` ⬅️ `Secrets and variables` ⬅️ `Actions` ⬅️ `New repository secret`
    - این دو مورد را اضافه کنید:
      - **Name:** `BOT_TOKEN`  
-       **Value:** `9135458767:AAFip7zAr-CFJpKelMXxaF4oh-wy6zeTvfI`
+       **Value:** `<BOT_TOKEN_IN_GITHUB_SECRETS>`
      - **Name:** `CHAT_ID`  
        **Value:** `-1006047197003`
 
